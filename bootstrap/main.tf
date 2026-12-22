@@ -18,11 +18,19 @@ data "azurerm_storage_account" "state" {
 }
 
 ###############################################################################
-# Pipeline identity (UAMI) + federated credentials for GitHub OIDC
+# Separate preview and deployment identities. Keep the existing pipeline
+# resource address so upgrades preserve its billing grants.
 ###############################################################################
 
 resource "azurerm_user_assigned_identity" "pipeline" {
   name                = var.uami_name
+  resource_group_name = data.azurerm_resource_group.uami.name
+  location            = var.location
+  tags                = var.tags
+}
+
+resource "azurerm_user_assigned_identity" "preview" {
+  name                = "${var.uami_name}-preview"
   resource_group_name = data.azurerm_resource_group.uami.name
   location            = var.location
   tags                = var.tags
@@ -36,14 +44,6 @@ locals {
   )
 
   federated_credentials = {
-    branch = {
-      display_name = "github-branch-${var.github_default_branch}"
-      subject      = "${local.github_subject_prefix}:ref:refs/heads/${var.github_default_branch}"
-    }
-    pull_request = {
-      display_name = "github-pull-request"
-      subject      = "${local.github_subject_prefix}:pull_request"
-    }
     environment_production = {
       display_name = "github-env-${var.production_environment_name}"
       subject      = "${local.github_subject_prefix}:environment:${var.production_environment_name}"
@@ -59,6 +59,14 @@ resource "azurerm_federated_identity_credential" "pipeline" {
   audience                  = ["api://AzureADTokenExchange"]
   issuer                    = "https://token.actions.githubusercontent.com"
   subject                   = each.value.subject
+}
+
+resource "azurerm_federated_identity_credential" "preview" {
+  name                      = "github-pull-request"
+  user_assigned_identity_id = azurerm_user_assigned_identity.preview.id
+  audience                  = ["api://AzureADTokenExchange"]
+  issuer                    = "https://token.actions.githubusercontent.com"
+  subject                   = "${local.github_subject_prefix}:pull_request"
 }
 
 ###############################################################################
@@ -86,6 +94,63 @@ resource "azurerm_role_assignment" "state_blob_contributor" {
   role_definition_name = "Storage Blob Data Contributor"
   principal_id         = azurerm_user_assigned_identity.pipeline.principal_id
   principal_type       = "ServicePrincipal"
+}
+
+resource "azurerm_role_assignment" "preview_state_reader" {
+  count = var.starter_name == "terraform" ? 1 : 0
+
+  scope                = azurerm_storage_container.tfstate[0].id
+  role_definition_name = "Storage Blob Data Reader"
+  principal_id         = azurerm_user_assigned_identity.preview.principal_id
+  principal_type       = "ServicePrincipal"
+}
+
+resource "azurerm_role_assignment" "preview_reader" {
+  scope                = "/providers/Microsoft.Management/managementGroups/${var.alz_root_management_group_id}"
+  role_definition_name = "Reader"
+  principal_id         = azurerm_user_assigned_identity.preview.principal_id
+  principal_type       = "ServicePrincipal"
+}
+
+# These subscriptions may sit outside the ALZ root used for application landing zones.
+resource "azurerm_role_assignment" "preview_platform_reader" {
+  scope                = data.azurerm_subscription.platform.id
+  role_definition_name = "Reader"
+  principal_id         = azurerm_user_assigned_identity.preview.principal_id
+  principal_type       = "ServicePrincipal"
+}
+
+resource "azurerm_role_assignment" "preview_connectivity_reader" {
+  scope                = local.network_contributor_scope
+  role_definition_name = "Reader"
+  principal_id         = azurerm_user_assigned_identity.preview.principal_id
+  principal_type       = "ServicePrincipal"
+}
+
+resource "azurerm_role_definition" "bicep_preview" {
+  count = var.starter_name == "bicep" ? 1 : 0
+
+  name        = "${var.uami_name}-what-if"
+  scope       = "/providers/Microsoft.Management/managementGroups/${var.alz_root_management_group_id}"
+  description = "Read-only subscription vending validation and what-if. No deployment writes."
+
+  permissions {
+    actions = [
+      "Microsoft.Resources/deployments/validate/action",
+      "Microsoft.Resources/deployments/whatIf/action",
+    ]
+  }
+
+  assignable_scopes = ["/providers/Microsoft.Management/managementGroups/${var.alz_root_management_group_id}"]
+}
+
+resource "azurerm_role_assignment" "bicep_preview" {
+  count = var.starter_name == "bicep" ? 1 : 0
+
+  scope              = azurerm_role_definition.bicep_preview[0].scope
+  role_definition_id = azurerm_role_definition.bicep_preview[0].role_definition_resource_id
+  principal_id       = azurerm_user_assigned_identity.preview.principal_id
+  principal_type     = "ServicePrincipal"
 }
 
 # Contributor at the ALZ root MG is required for management-group deployments
@@ -171,9 +236,16 @@ locals {
 # GitHub Actions repository variables (consumed by workflows)
 ###############################################################################
 
-resource "github_actions_variable" "azure_client_id" {
+resource "github_actions_variable" "azure_preview_client_id" {
   repository    = local.github_repo_name
-  variable_name = "AZURE_CLIENT_ID"
+  variable_name = "AZURE_PREVIEW_CLIENT_ID"
+  value         = azurerm_user_assigned_identity.preview.client_id
+}
+
+resource "github_actions_environment_variable" "azure_deployment_client_id" {
+  repository    = local.github_repo_name
+  environment   = github_repository_environment.production.environment
+  variable_name = "AZURE_DEPLOYMENT_CLIENT_ID"
   value         = azurerm_user_assigned_identity.pipeline.client_id
 }
 
@@ -264,11 +336,17 @@ resource "github_repository_environment" "production" {
   }
 
   deployment_branch_policy {
-    protected_branches     = true
-    custom_branch_policies = false
+    protected_branches     = false
+    custom_branch_policies = true
   }
 
   depends_on = [github_team_repository.production_reviewers]
+}
+
+resource "github_repository_environment_deployment_policy" "production_branch" {
+  repository     = local.github_repo_name
+  environment    = github_repository_environment.production.environment
+  branch_pattern = var.github_default_branch
 }
 
 ###############################################################################

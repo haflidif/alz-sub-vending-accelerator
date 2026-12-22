@@ -41,6 +41,13 @@ bicep/platform.json
 bicep/main.json
 bicep/request.parameters.json
 bicep/out/
+terraform/preview_backend_override.tf
+terraform/apply-events.jsonl
+terraform/vending-outputs.json
+terraform/deployment-receipt.json
+bicep/deployment.json
+bicep/deployment-status-error.txt
+bicep/deployment-receipt.json
 
 # Interactive-bootstrap sidecar state (operator inputs persisted between runs).
 # Contains tenant/sub/billing IDs — must never be committed.

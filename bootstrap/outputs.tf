@@ -5,7 +5,17 @@ output "starter_name" {
 
 output "uami_client_id" {
   value       = azurerm_user_assigned_identity.pipeline.client_id
-  description = "Pipeline UAMI client ID — also written to the AZURE_CLIENT_ID repo variable."
+  description = "Deployment UAMI client ID, written only to the production environment as AZURE_DEPLOYMENT_CLIENT_ID."
+}
+
+output "preview_client_id" {
+  value       = azurerm_user_assigned_identity.preview.client_id
+  description = "Read-only preview identity, written to AZURE_PREVIEW_CLIENT_ID."
+}
+
+output "preview_principal_id" {
+  value       = azurerm_user_assigned_identity.preview.principal_id
+  description = "Preview principal. Never grant SubscriptionCreator or deployment permissions to it."
 }
 
 output "uami_principal_id" {

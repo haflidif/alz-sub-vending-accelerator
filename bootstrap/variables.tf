@@ -26,7 +26,12 @@ variable "uami_resource_group_name" {
 variable "uami_name" {
   type        = string
   default     = "id-subvending-pipeline"
-  description = "Name of the User-Assigned Managed Identity used by the pipeline."
+  description = "Deployment identity name. The separate read-only preview identity appends -preview."
+
+  validation {
+    condition     = length(var.uami_name) <= 120
+    error_message = "uami_name must be at most 120 characters to allow the -preview suffix."
+  }
 }
 
 variable "location" {

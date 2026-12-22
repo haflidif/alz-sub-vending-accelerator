@@ -192,11 +192,12 @@ jobs:
     env:
       ARM_USE_AZUREAD: 'true'
       ARM_USE_OIDC:    'true'
-      ARM_CLIENT_ID:        ${{ vars.AZURE_CLIENT_ID }}
+      ARM_CLIENT_ID:        ${{ vars.AZURE_PREVIEW_CLIENT_ID }}
       ARM_TENANT_ID:        ${{ vars.AZURE_TENANT_ID }}
       ARM_SUBSCRIPTION_ID:  ${{ vars.AZURE_SUBSCRIPTION_ID }}
       AZAPI_RETRY_GET_AFTER_PUT_MAX_TIME: '60m'
       TF_IN_AUTOMATION: 'true'
+      ARM_RESOURCE_PROVIDER_REGISTRATIONS: 'none'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -207,20 +208,25 @@ jobs:
 
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
         with:
-          client-id:       ${{ vars.AZURE_CLIENT_ID }}
+          client-id:       ${{ vars.AZURE_PREVIEW_CLIENT_ID }}
           tenant-id:       ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Terraform init (per-sub state)
-        working-directory: terraform
+      - name: Prepare read-only Terraform state snapshot
+        shell: pwsh
+        env:
+          PREVIEW_STORAGE_ACCOUNT: ${{ vars.BACKEND_STORAGE_ACCOUNT_NAME }}
+          PREVIEW_CONTAINER: ${{ vars.BACKEND_CONTAINER_NAME }}
+          PREVIEW_STATE_KEY: ${{ matrix.state_key }}
         run: |
-          terraform init \
-            -backend-config="resource_group_name=${{ vars.BACKEND_RESOURCE_GROUP_NAME }}" \
-            -backend-config="storage_account_name=${{ vars.BACKEND_STORAGE_ACCOUNT_NAME }}" \
-            -backend-config="container_name=${{ vars.BACKEND_CONTAINER_NAME }}" \
-            -backend-config="key=${{ matrix.state_key }}" \
-            -backend-config="tenant_id=${{ vars.AZURE_TENANT_ID }}" \
-            -backend-config="subscription_id=${{ vars.AZURE_SUBSCRIPTION_ID }}"
+          ./.github/scripts/Initialize-TerraformPreview.ps1 `
+            -StorageAccount $env:PREVIEW_STORAGE_ACCOUNT `
+            -Container $env:PREVIEW_CONTAINER `
+            -StateKey $env:PREVIEW_STATE_KEY
+
+      - name: Terraform init (local preview only)
+        working-directory: terraform
+        run: terraform init -input=false
 
       - name: Terraform fmt check
         working-directory: terraform
@@ -235,7 +241,7 @@ jobs:
         env:
           TF_VAR_sub_yaml_path: ../${{ matrix.sub_path }}
         run: |
-          terraform plan -input=false -no-color -out=tfplan
+          terraform plan -input=false -refresh=false -lock=false -no-color -out=tfplan
           terraform show -no-color tfplan > plan.txt
 
       - name: Comment plan on PR
@@ -271,7 +277,7 @@ jobs:
 
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          client-id: ${{ vars.AZURE_PREVIEW_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
@@ -298,13 +304,15 @@ jobs:
             --location "${{ vars.AZURE_DEPLOYMENT_LOCATION }}" \
             --name "$deployment_name" \
             --template-file bicep/main.bicep \
-            --parameters @bicep/request.parameters.json
+            --parameters @bicep/request.parameters.json \
+            --validation-level ProviderNoRbac
           az deployment mg what-if \
             --management-group-id "${{ vars.ALZ_ROOT_MANAGEMENT_GROUP_ID }}" \
             --location "${{ vars.AZURE_DEPLOYMENT_LOCATION }}" \
             --name "$deployment_name" \
             --template-file bicep/main.bicep \
             --parameters @bicep/request.parameters.json \
+            --validation-level ProviderNoRbac \
             --no-pretty-print > bicep/what-if.txt
 
       - name: Comment what-if on PR

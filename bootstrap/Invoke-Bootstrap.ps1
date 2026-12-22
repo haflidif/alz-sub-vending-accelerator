@@ -537,7 +537,7 @@ function Invoke-Preflight {
 
     $ok = (Test-ToolVersion -Tool 'az' `
             -VersionArg '--version' `
-            -MinVersion '2.64.0' `
+            -MinVersion '2.76.0' `
             -VersionExtractor {
             param($out)
             if ($out -match 'azure-cli\s+(\d+\.\d+\.\d+)') { return [version] $Matches[1] }
@@ -1808,6 +1808,8 @@ function Get-DestroyTargets {
 
     $d = @{
         UamiObject              = $null
+        IdentityObjects         = @()
+        PreviewRoleDefinition   = $null
         UamiPrincipalId         = $null
         FederatedCredentials    = @()
         AzureRoleAssignments    = @()
@@ -1823,31 +1825,45 @@ function Get-DestroyTargets {
     $uamiRg   = Get-RequiredInput -Inputs $Inputs -Key 'uami_resource_group_name'
     $uamiName = Get-OptionalInput  -Inputs $Inputs -Key 'uami_name' -Default 'id-subvending-pipeline'
 
-    $uamiJson = Get-AzResource { az identity show -g $uamiRg -n $uamiName -o json }
-    if ($uamiJson) {
-        $u = $uamiJson | ConvertFrom-Json
-        $d.UamiObject = $u
-        $d.UamiPrincipalId = $u.principalId
-        Write-Ok "UAMI '$uamiName' in RG '$uamiRg' -- principalId $($u.principalId)"
+    foreach ($identityName in @($uamiName, "$uamiName-preview")) {
+        $uamiJson = Get-AzResource { az identity show -g $uamiRg -n $identityName -o json }
+        if ($uamiJson) {
+            $u = $uamiJson | ConvertFrom-Json
+            $d.IdentityObjects += $u
+            if ($identityName -eq $uamiName) {
+                $d.UamiObject = $u
+                $d.UamiPrincipalId = $u.principalId
+            }
+            Write-Ok "UAMI '$identityName' in RG '$uamiRg' -- principalId $($u.principalId)"
 
-        $ficJson = Get-AzResource { az identity federated-credential list -g $uamiRg --identity-name $uamiName -o json }
-        if ($ficJson) {
-            $fics = @($ficJson | ConvertFrom-Json)
-            $d.FederatedCredentials = $fics
-            Write-Ok "Federated credentials on UAMI: $($fics.Count)"
-            foreach ($fic in $fics) { Write-Info "  - $($fic.name) -> $($fic.subject)" }
+            $ficJson = Get-AzResource { az identity federated-credential list -g $uamiRg --identity-name $identityName -o json }
+            if ($ficJson) {
+                $fics = @($ficJson | ConvertFrom-Json)
+                $d.FederatedCredentials += $fics
+                Write-Ok "Federated credentials on UAMI: $($fics.Count)"
+                foreach ($fic in $fics) { Write-Info "  - $($fic.name) -> $($fic.subject)" }
+            }
+
+            $raJson = Get-AzResource { az role assignment list --assignee $u.principalId --all -o json }
+            if ($raJson) {
+                $ras = @($raJson | ConvertFrom-Json)
+                $d.AzureRoleAssignments += $ras
+                Write-Ok "Azure role assignments granted to the UAMI: $($ras.Count)"
+                foreach ($ra in $ras) { Write-Info "  - $($ra.roleDefinitionName) on $($ra.scope)" }
+            }
         }
-
-        $raJson = Get-AzResource { az role assignment list --assignee $u.principalId --all -o json }
-        if ($raJson) {
-            $ras = @($raJson | ConvertFrom-Json)
-            $d.AzureRoleAssignments = $ras
-            Write-Ok "Azure role assignments granted to the UAMI: $($ras.Count)"
-            foreach ($ra in $ras) { Write-Info "  - $($ra.roleDefinitionName) on $($ra.scope)" }
+        else {
+            Write-Warn "UAMI '$identityName' in RG '$uamiRg' -- not found"
         }
     }
-    else {
-        Write-Warn "UAMI '$uamiName' in RG '$uamiRg' -- not found"
+
+    if ($Inputs.starter_name -eq 'bicep') {
+        $roleName = "$uamiName-what-if"
+        $roleJson = Get-AzResource { az role definition list --name $roleName --scope "/providers/Microsoft.Management/managementGroups/$($Inputs.alz_root_management_group_id)" -o json }
+        if ($roleJson) {
+            $roles = @($roleJson | ConvertFrom-Json)
+            if ($roles.Count -eq 1) { $d.PreviewRoleDefinition = $roles[0] }
+        }
     }
 
     if ($Inputs.starter_name -eq 'terraform') {
@@ -1891,7 +1907,7 @@ function Get-DestroyTargets {
         $vars = Invoke-GhApi -Method 'GET' -Path "/repos/$ghOwner/$ghRepo/actions/variables" -AllowNotFound
         if ($vars) {
             $varObj = $vars | ConvertFrom-Json
-            $managed = @('AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID',
+            $managed = @('AZURE_CLIENT_ID', 'AZURE_PREVIEW_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID',
                 'VENDING_ENGINE', 'ALZ_ROOT_MANAGEMENT_GROUP_ID', 'AZURE_DEPLOYMENT_LOCATION')
             if ($Inputs.starter_name -eq 'terraform') {
                 $managed += @('BACKEND_RESOURCE_GROUP_NAME', 'BACKEND_STORAGE_ACCOUNT_NAME', 'BACKEND_CONTAINER_NAME')
@@ -1970,12 +1986,20 @@ function Invoke-ForceCleanup {
         }
     }
 
-    # UAMI (cascades FICs)
-    if ($Discovered.UamiObject) {
+    if ($Discovered.PreviewRoleDefinition) {
+        $role = $Discovered.PreviewRoleDefinition
+        if (Approve-Action -Action "Delete preview role definition '$($role.roleName)'" -Destructive) {
+            & az role definition delete --name $role.name
+            if ($LASTEXITCODE -eq 0) { Write-Done $role.roleName }
+            else { Write-Fail "Failed to delete preview role '$($role.roleName)'." }
+        }
+    }
+
+    # UAMIs (cascade their federated credentials)
+    foreach ($u in $Discovered.IdentityObjects) {
         Write-Host ''
-        Write-Header 'Pipeline UAMI'
-        $u = $Discovered.UamiObject
-        $label = "UAMI '$($u.name)' in RG '$($u.resourceGroup)' (deletes $($Discovered.FederatedCredentials.Count) FIC(s) implicitly)"
+        Write-Header 'Vending UAMI'
+        $label = "UAMI '$($u.name)' in RG '$($u.resourceGroup)' (also deletes its federated credentials)"
         if (Approve-Action -Action "Delete $label" -Destructive) {
             & az identity delete -g $u.resourceGroup -n $u.name 2>$null
             if ($LASTEXITCODE -eq 0) { Write-Done $label } else { Write-Fail "Failed to delete $label" }

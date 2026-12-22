@@ -35,6 +35,8 @@
       "(^|/)terraform\\.tfvars$",
       "(^|/)terraform\\.auto\\.tfvars$",
       "^bicep/main\\.json$",
+      "^terraform/preview_backend_override\\.tf$",
+      "^(terraform|bicep)/(apply-events\\.jsonl|vending-outputs\\.json|deployment\\.json|deployment-status-error\\.txt|deployment-receipt\\.json)$",
       "(^|/)\\.env$",
       "\\.DS_Store$",
       "/\\.gitkeep$",

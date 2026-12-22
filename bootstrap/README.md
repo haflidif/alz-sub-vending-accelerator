@@ -35,22 +35,27 @@ repository.
 ## What it creates
 
 **Azure** (in the platform subscription):
-- User-Assigned Managed Identity for the pipeline
-- 3 Federated Identity Credentials on the UAMI:
-  - `repo:<owner>/<repo>:ref:refs/heads/main`
-  - `repo:<owner>/<repo>:pull_request`
-  - `repo:<owner>/<repo>:environment:production`
+- Separate User-Assigned Managed Identities for preview and deployment.
+  The deployment identity retains `uami_name`; preview appends `-preview`.
+- One federated credential on each identity:
+  - Preview: `repo:<owner>/<repo>:pull_request`
+  - Deployment: `repo:<owner>/<repo>:environment:production`
   - GitHub organizations using immutable OIDC subjects can select
     `github_oidc_subject_mode = "immutable"`; the credentials then include
     numeric owner and repository IDs to match GitHub's assertion.
 - Terraform starter only: `subvending-tfstate` container in the existing
   platform state SA
-- Role assignments for the UAMI:
+- Role assignments for the deployment UAMI:
   - Terraform starter only: `Storage Blob Data Contributor` on the container
   - `Contributor` on the ALZ root MG for management-group deployments and
     their subscription-scoped resources
   - `User Access Administrator` on the ALZ root MG (toggleable)
   - `Network Contributor` on the **hub VNet's resource group** (RG-scoped, not subscription-wide). Skipped entirely if `hub_virtual_network_resource_id` is not set.
+- Preview receives Reader on the ALZ root, platform subscription, and
+  connectivity scope. Terraform adds container-scoped Storage Blob Data
+  Reader. Bicep adds a custom role limited to deployment validate/what-if
+  actions, used with `ProviderNoRbac`. Preview receives no billing,
+  deployment, RBAC mutation, or state-write permissions.
 - `github_branch_protection` on `main` (toggleable via `enforce_branch_protection`):
   required PR + status checks (`PR Validate / *` jobs), required approving reviews,
   linear history, blocks force-pushes and deletions.
@@ -58,12 +63,15 @@ repository.
 **GitHub**:
 - Repository (optional — set `create_github_repository = true`)
 - Repository **variables** consumed by `.github/workflows/*.yml`:
-  - `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`
+  - `AZURE_PREVIEW_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`
   - `VENDING_ENGINE`, `ALZ_ROOT_MANAGEMENT_GROUP_ID`,
     `AZURE_DEPLOYMENT_LOCATION`
   - Terraform starter only: `BACKEND_RESOURCE_GROUP_NAME`,
     `BACKEND_STORAGE_ACCOUNT_NAME`, `BACKEND_CONTAINER_NAME`
-- `production` Environment with required reviewers and `protected_branches` policy
+- `production` Environment with required reviewers and an explicit
+  default-branch-only deployment policy, independent of branch protection
+- `AZURE_DEPLOYMENT_CLIENT_ID` as a production environment variable, not a
+  repository variable. Neither identity has a branch-only OIDC credential.
 - `push` repository access for production reviewer teams so GitHub can use
   them as environment reviewers and CODEOWNERS
 - Bootstrap configure and validate phases resolve reviewer-team membership and
@@ -101,8 +109,9 @@ repository.
 ## Prerequisites
 
 - `az login --tenant <your-tenant>` with permissions to:
-  - Create the UAMI in the chosen RG
+  - Create both UAMIs in the chosen RG
   - Assign roles at MG and subscription scope (UAA or Owner)
+  - For Bicep, create the narrowly scoped preview custom role at the ALZ root
   - Create blob containers in the platform SA
 - A GitHub PAT exported as `GITHUB_TOKEN` with scopes:
   - `repo` (always)
@@ -201,7 +210,7 @@ Source layout under `bootstrap/`:
 | [`terraform.tf`](terraform.tf) | Bootstrap provider pins: `azurerm 5.6.0`, `azuread 3.9.0`, and `github 6.13.0`. Terraform Core supports versions from 1.10 through the latest 1.x release, matching the runtime AVM module requirement. Configures `azurerm` against `platform_subscription_id` with `storage_use_azuread`, pins `azuread` to `tenant_id`, and reads `GITHUB_TOKEN` from the environment. |
 | [`variables.tf`](variables.tf) | ~20 inputs across identity/location, state, RBAC, GitHub repo, branch protection, production env, billing scopes (map with EA/MCA/MPA per entry), MG IDs, cost allocation, mandatory tags, CODEOWNERS, skeleton seeding. Validation rules enforce billing-scope structure, MG ID format, GitHub handles, tag-key naming. |
 | [`locals.tf`](locals.tf) | Resolves each `billing_scopes` entry into the full Azure billing scope path string. EA → `enrollmentAccounts/...`, MCA → `billingProfiles/.../invoiceSections/...`, MPA → `customers/...`. |
-| [`main.tf`](main.tf) | UAMI + 3 FICs, MG and network RBAC, optional Terraform state container and blob RBAC, optional repository creation, Actions variables, production environment, and branch protection. |
+| [`main.tf`](main.tf) | Separate preview/deployment UAMIs and FICs, MG and network RBAC, optional Terraform state container and blob RBAC, optional repository creation, Actions variables, production environment, and branch protection. |
 | [`migrations.tf`](migrations.tf) | State-address migrations that preserve existing Terraform bootstrap resources after engine-conditional resources were introduced. |
 | [`files.tf`](files.tf) | Seeds shared runtime files plus the selected engine package, renders `terraform/terraform.auto.tfvars` or `bicep/platform.json`, and renders `.github/CODEOWNERS`. |
 | [`outputs.tf`](outputs.tf) | Selected starter, UAMI identifiers, optional Terraform state container, GitHub repository, and `next_step_billing_role`. |
