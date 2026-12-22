@@ -56,13 +56,13 @@ github_oidc_subject_mode = "standard"
 # github_owner_id         = 12345678
 
 # Branch protection on main (PR + status checks required to merge).
-# Defaults match the shipped pr-validate.yml job names. Override
+# Use exact pr-validate.yml job names without the workflow prefix. Override
 # branch_protection_required_status_checks if you rename jobs.
 enforce_branch_protection                         = true
 branch_protection_required_approving_review_count = 1
 # branch_protection_required_status_checks = [
-#   "PR Validate / YAML schema validation",
-#   "PR Validate / PR Validate Result",
+#   "YAML schema validation",
+#   "PR Validate Result",
 # ]
 
 # Production environment reviewers (look up numeric IDs via the GitHub API or

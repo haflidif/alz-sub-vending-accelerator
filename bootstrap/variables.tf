@@ -172,8 +172,8 @@ variable "enforce_branch_protection" {
 
 variable "branch_protection_required_status_checks" {
   type        = list(string)
-  default     = ["PR Validate / YAML schema validation", "PR Validate / PR Validate Result"]
-  description = "Workflow check contexts that must pass before merge. Defaults match `pr-validate.yml` job names — keep these in sync if you rename jobs."
+  default     = ["YAML schema validation", "PR Validate Result"]
+  description = "Required check names from pr-validate.yml. Use exact job names without the workflow prefix."
 }
 
 variable "branch_protection_required_approving_review_count" {

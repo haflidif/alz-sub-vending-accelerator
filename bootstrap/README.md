@@ -52,7 +52,7 @@ repository.
   - `User Access Administrator` on the ALZ root MG (toggleable)
   - `Network Contributor` on the **hub VNet's resource group** (RG-scoped, not subscription-wide). Skipped entirely if `hub_virtual_network_resource_id` is not set.
 - `github_branch_protection` on `main` (toggleable via `enforce_branch_protection`):
-  required PR + status checks (`PR Validate / *` jobs), required approving reviews,
+  required PR + status checks (`YAML schema validation` and `PR Validate Result`), required approving reviews,
   linear history, blocks force-pushes and deletions.
 
 **GitHub**:

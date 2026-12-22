@@ -868,8 +868,9 @@ function Configure-BranchProtection {
             -ValidationMessage 'Enter an integer 0-6.'
         $Inputs.branch_protection_required_approving_review_count = [int] $revs
 
-        $checksDefault = if ($Inputs.branch_protection_required_status_checks) { $Inputs.branch_protection_required_status_checks } else {
-            @('PR Validate / YAML schema validation', 'PR Validate / PR Validate Result')
+        $checksDefault = @('YAML schema validation', 'PR Validate Result')
+        if ($Inputs.Contains('branch_protection_required_status_checks') -and $null -ne $Inputs.branch_protection_required_status_checks) {
+            $checksDefault = $Inputs.branch_protection_required_status_checks
         }
         Write-Host ''
         Write-Host "    branch_protection_required_status_checks defaults to:" -ForegroundColor DarkGray
@@ -877,7 +878,7 @@ function Configure-BranchProtection {
         $custom = Read-PromptBool `
             -Label 'Customize required status checks?' `
             -Default $false `
-            -HelpText 'Defaults match the shipped pr-validate.yml job names. Only customize if you renamed jobs.'
+            -HelpText 'Use exact job names from pr-validate.yml without the workflow prefix.'
         if ($custom) {
             $list = [System.Collections.Generic.List[string]]::new()
             Write-Host "    Enter check names one per line. Empty line to finish." -ForegroundColor DarkGray

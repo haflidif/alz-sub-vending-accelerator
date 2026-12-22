@@ -123,9 +123,14 @@ repo variable) — covers slow subscription-alias propagation.
 two required check contexts (matches `pr-validate.yml` job names exactly):
 
 ```
-PR Validate / YAML schema validation
-PR Validate / PR Validate Result
+YAML schema validation
+PR Validate Result
 ```
+
+GitHub displays the workflow name alongside each job, but the check name
+does not include the workflow prefix. If an existing rule or saved wizard
+input includes that prefix, remove it from both names. Updating the defaults
+does not change saved overrides or live branch protection.
 
 Renaming either job in `pr-validate.yml` requires updating
 `branch_protection_required_status_checks` in `bootstrap/terraform.tfvars`
@@ -148,7 +153,7 @@ down — see
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `Expected — Waiting for status to be reported` on a PR that doesn't touch `landingzones/` | The `plan` matrix has `count=0` so the job didn't run. The required check `PR Validate Result` should still report. | Confirm the `PR Validate / PR Validate Result` check appears; if not, branch protection is referencing a job name that doesn't exist (rename mismatch). |
+| Required checks stay pending after validation passes | The required contexts may not match the job names. `PR Validate Result` runs even when the plan matrix is skipped. | Compare branch protection with the exact check names above. Remove any workflow prefix and keep both checks required. |
 | `AADSTS70021: No matching federated identity record found` | The workflow's subject claim doesn't match any FIC on the UAMI. | Re-check `repo:<owner>/<repo>:…` in the FIC vs the workflow's trigger context. If you renamed `main` or the `production` environment, update the FIC. |
 | Preview succeeds in PR but `apply` blocks forever | No reviewer has approved the `production` environment. | Settings → Environments → `production` → review the run, or update the environment reviewers in GitHub Settings. |
 | The only reviewer cannot approve their own deployment | Self-review prevention is enabled, as intended. | While the job is pending, a repository administrator can select **Start all waiting jobs**, choose the environment, enter an audit comment, and confirm the per-run bypass. |
