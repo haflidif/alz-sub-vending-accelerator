@@ -10,6 +10,9 @@
   },
   "hubNetworkResourceId": "",
   "hubNetworkUseRemoteGateways": false,
+  "ipamPools": {
+    "testing": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-connectivity/providers/Microsoft.Network/networkManagers/nm-platform/ipamPools/testing"
+  },
   "mandatoryTags": {
     "managedby": "bicep",
     "source": "avm-ptn-lz-sub-vending",

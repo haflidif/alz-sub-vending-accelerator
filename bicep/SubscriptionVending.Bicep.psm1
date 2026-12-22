@@ -61,6 +61,14 @@ function Assert-MapKeys {
   Assert-RequestValue ($unsupportedKeys.Count -eq 0) "$Context contains properties that the Bicep starter does not support: $($unsupportedKeys -join ', ')."
 }
 
+function Get-IpamAddressCount {
+  param($PrefixLength, [string] $Context)
+
+  Assert-RequestValue (($PrefixLength -is [int] -or $PrefixLength -is [long]) -and
+    $PrefixLength -ge 2 -and $PrefixLength -le 29) "$Context.prefixLength must be an integer from 2 to 29."
+  return 1 -shl (32 - $PrefixLength)
+}
+
 function ConvertTo-BicepNetworkSecurityGroup {
   param(
     [Parameter(Mandatory)]
@@ -287,36 +295,66 @@ function ConvertTo-BicepSubscriptionParameters {
 
   $archetypeConfig = $archetypes[$archetype]
   $network = Get-MapValue -Map $Request -Key 'network' -Default @{}
+  Assert-MapKeys -Map $network -AllowedKeys @('enabled', 'hubPeering', 'addressSpace', 'ipam', 'subnets') -Context 'network'
   $networkEnabled = [bool](Get-MapValue -Map $network -Key 'enabled' -Default $false)
+  $useIpam = Test-MapKey -Map $network -Key 'ipam'
+  Assert-RequestValue (-not $useIpam -or ($network['enabled'] -is [bool] -and $networkEnabled)) 'network.ipam requires network.enabled: true.'
   $hubPeeringRequested = [bool](Get-MapValue -Map $network -Key 'hubPeering' -Default $archetypeConfig.HubPeeringDefault)
   $hubPeeringEnabled = if ($archetypeConfig.HubPeeringAllowFalse) { $hubPeeringRequested } else { $true }
   $addressSpace = @()
   $subnets = @()
   if ($networkEnabled) {
-    $addressSpace = @(Get-MapValue -Map $network -Key 'addressSpace' -Default @())
-    Assert-RequestValue ($addressSpace.Count -gt 0) 'network.addressSpace is required when networking is enabled.'
+    if ($useIpam) {
+      Assert-RequestValue (-not $network.Contains('addressSpace')) 'Do not combine network.ipam with network.addressSpace.'
+      $ipam = $network['ipam']
+      Assert-RequestValue ($ipam -is [System.Collections.IDictionary]) 'network.ipam must be an object.'
+      Assert-MapKeys -Map $ipam -AllowedKeys @('pool', 'prefixLength') -Context 'network.ipam'
+      $poolKey = $ipam['pool']
+      Assert-RequestValue ($poolKey -is [string] -and $poolKey -cmatch '^[A-Za-z0-9_-]+\z') 'network.ipam.pool must be an approved pool key, not a resource ID.'
+      $pools = $Platform['ipamPools']
+      Assert-RequestValue ($pools -is [System.Collections.IDictionary] -and $pools.Contains($poolKey)) "Unknown network.ipam.pool '$poolKey'. Configure ipamPools in platform.json."
+      $poolId = $pools[$poolKey]
+      $poolPattern = '^/subscriptions/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/resourceGroups/[^/\s?#]+/providers/Microsoft\.Network/networkManagers/[^/\s?#]+/ipamPools/[^/\s?#]+\z'
+      Assert-RequestValue ($poolId -is [string] -and $poolId -cmatch $poolPattern) "ipamPools.$poolKey must be a full AVNM IPAM pool resource ID."
+      $addressSpace = @($poolId)
+      $addressCount = Get-IpamAddressCount $ipam['prefixLength'] 'network.ipam'
+      $remainingAddresses = $addressCount
+    } else {
+      $addressSpace = @(Get-MapValue -Map $network -Key 'addressSpace' -Default @())
+      Assert-RequestValue ($addressSpace.Count -gt 0) 'network.addressSpace is required when networking is enabled.'
+      foreach ($cidr in $addressSpace) {
+        Assert-RequestValue ($cidr -is [string] -and $cidr -match '^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])\z') 'network.addressSpace must contain IPv4 CIDRs. Use network.ipam for pool allocation.'
+      }
+    }
 
     $subnetMap = Get-MapValue -Map $network -Key 'subnets' -Default @{}
     Assert-RequestValue ($subnetMap -is [System.Collections.IDictionary]) 'network.subnets must be an object.'
     $subnetMappings = [ordered]@{
-      ipam_pool_prefix_allocations = 'ipamPoolPrefixAllocations'
       delegation = 'delegation'
       private_endpoint_network_policies = 'privateEndpointNetworkPolicies'
       service_endpoints = 'serviceEndpoints'
       default_outbound_access = 'defaultOutboundAccess'
     }
+    $prefixKey = if ($useIpam) { 'prefixLength' } else { 'address_prefixes' }
     foreach ($subnetName in $subnetMap.Keys) {
       $subnet = $subnetMap[$subnetName]
       Assert-RequestValue ($subnet -is [System.Collections.IDictionary]) "Subnet '$subnetName' must be an object."
       Assert-MapKeys `
         -Map $subnet `
-        -AllowedKeys (@('address_prefixes', 'network_security_group') + @($subnetMappings.Keys)) `
+        -AllowedKeys (@($prefixKey, 'network_security_group') + @($subnetMappings.Keys)) `
         -Context "Subnet '$subnetName'"
-      $prefixes = @(Get-MapValue -Map $subnet -Key 'address_prefixes' -Default @())
-      Assert-RequestValue ($prefixes.Count -eq 1) "Subnet '$subnetName' must declare exactly one address prefix for Bicep AVM 0.8.0."
-      $normalizedSubnet = [ordered]@{
-        name = [string]$subnetName
-        addressPrefix = [string]$prefixes[0]
+      $normalizedSubnet = [ordered]@{ name = [string]$subnetName }
+      if ($useIpam) {
+        $subnetCount = Get-IpamAddressCount $subnet['prefixLength'] "network.subnets.$subnetName"
+        $remainingAddresses -= $subnetCount
+        Assert-RequestValue ($remainingAddresses -ge 0) "Subnet '$subnetName' exceeds the remaining VNet IPAM capacity."
+        $normalizedSubnet['ipamPoolPrefixAllocations'] = @(
+          @{ pool = @{ id = $poolId }; numberOfIpAddresses = [string]$subnetCount }
+        )
+      } else {
+        $prefixes = @(Get-MapValue -Map $subnet -Key 'address_prefixes' -Default @())
+        Assert-RequestValue ($prefixes.Count -eq 1) "Subnet '$subnetName' must declare exactly one address prefix for Bicep AVM 0.8.0."
+        $normalizedSubnet['addressPrefix'] = [string]$prefixes[0]
       }
       foreach ($sourceKey in $subnetMappings.Keys) {
         if (Test-MapKey -Map $subnet -Key $sourceKey) {
@@ -423,6 +461,9 @@ function ConvertTo-BicepSubscriptionParameters {
     budgetActualThresholds = @{ value = @($archetypeConfig.BudgetActualThresholds) }
     budgetForecastThresholds = @{ value = @($archetypeConfig.BudgetForecastThresholds) }
     enableTelemetry = @{ value = [bool](Get-MapValue -Map $Platform -Key 'enableTelemetry' -Default $true) }
+  }
+  if ($useIpam) {
+    $parameters['virtualNetworkIpamPoolNumberOfIpAddresses'] = @{ value = [string]$addressCount }
   }
   if (Test-MapKey -Map $Platform -Key 'resourceProviders') {
     $resourceProviders = $Platform['resourceProviders']

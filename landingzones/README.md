@@ -47,7 +47,7 @@ Most-used optional fields:
   `default`. See [`docs/billing-scopes.md`](../docs/billing-scopes.md).
 - `workload` — `Production` (default) or `DevTest` (requires EA/MCA Dev/Test entitlement).
 - `tags` — free-form tag map merged on top of governed layers. **Reserved keys** (identity, mandatory, archetype, cost-allocation) cannot appear here.
-- `network` — `{ enabled, addressSpace, hubPeering, subnets }`. When `enabled: true`, `addressSpace` is required.
+- `network`: When `enabled: true`, use `addressSpace` with subnet `address_prefixes`, or [Bicep IPAM](../bicep/README.md#allocate-addresses-from-an-ipam-pool) with subnet `prefixLength`. Both modes support `hubPeering`.
 - `budget` — `{ amount, contacts }`. **Required for `sandbox`** (schema-enforced).
 - `roleAssignments`: Map of `{ principal_id, role_definition_id_or_name, ... }`.
   Each runtime normalizes the shared request fields for its pinned AVM.

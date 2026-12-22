@@ -39,6 +39,15 @@
       "type": "boolean",
       "default": false
     },
+    "ipamPools": {
+      "description": "Approved pool keys mapped to existing Azure Virtual Network Manager IPAM pool resource IDs.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z0-9_-]+$" },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^/subscriptions/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/resourceGroups/[^/\\s?#]+/providers/Microsoft\\.Network/networkManagers/[^/\\s?#]+/ipamPools/[^/\\s?#]+$"
+      }
+    },
     "mandatoryTags": {
       "type": "object",
       "additionalProperties": {

@@ -26,7 +26,7 @@ patterns and conditional rules.
 | `costCenter` is a string of digits/letters/`-` | Preserves leading zeros (`"0042"` ≠ `42`). |
 | `billingScopeKey` (optional) selects the billing scope | Defaults to `default` — see [docs/billing-scopes.md](billing-scopes.md). |
 | `network.addressSpace[*]` is CIDR `a.b.c.d/x` | Catches malformed prefixes. |
-| `network.enabled: true` ⇒ `addressSpace` required | Conditional `if/then`. |
+| `network.enabled: true` requires either `addressSpace` or `ipam` | Static subnets require `address_prefixes`. Bicep IPAM subnets require `prefixLength`. The compiler checks pool approval and total subnet capacity. |
 | `archetype: sandbox` ⇒ `budget` required | Sandbox guardrail. |
 | `additionalProperties: false` at root | Catches typos like `costCentre` instead of `costCenter`. |
 

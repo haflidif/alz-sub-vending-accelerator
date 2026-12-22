@@ -40,6 +40,35 @@ automatically when the Bicep starter is enabled.
 `platform.json`, compiled request parameters, and generated ARM templates are
 ignored locally.
 
+## Allocate addresses from an IPAM pool
+
+Add `ipamPools` to `bicep/platform.json` as shown in
+[platform.example.json](platform.example.json). Map each approved key to the
+full resource ID of an existing Azure Virtual Network Manager IPAM pool.
+Use the key, not the resource ID, in the request:
+
+```yaml
+network:
+  enabled: true
+  ipam:
+    pool: testing
+    prefixLength: 24
+  subnets:
+    app:
+      prefixLength: 26
+```
+
+This requests 256 IPv4 addresses for the spoke and 64 of those for `app`.
+Each subnet inherits the spoke's pool. Use integer prefix lengths from 2 to
+29. The compiler checks that all subnets fit in the spoke. Azure determines
+whether the pool has enough free space at deployment.
+
+Omit `addressSpace` and subnet `address_prefixes` in IPAM mode. The compiler
+rejects raw subnet pool allocations. For static addressing, keep the existing
+CIDR fields and omit `ipam` and `prefixLength`. Terraform supports only the
+static option. Upgrades preserve `platform.json`, so existing installations
+only need to add `ipamPools` if they want to use IPAM.
+
 ## Current parity boundary
 
 The compiler currently covers subscription creation, management-group

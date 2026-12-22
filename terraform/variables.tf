@@ -8,6 +8,14 @@
 variable "sub_yaml_path" {
   type        = string
   description = "Relative path to the subscription's YAML contract (e.g. ../landingzones/corp/prod-corp-erp-001.yaml)."
+
+  validation {
+    condition = !can(yamldecode(file(var.sub_yaml_path)).network.ipam) && alltrue([
+      for subnet in try(yamldecode(file(var.sub_yaml_path)).network.subnets, {}) :
+      !can(subnet.prefixLength) && !can(subnet.ipam_pool_prefix_allocations) && !can(subnet.ipamPoolPrefixAllocations)
+    ])
+    error_message = "IPAM requests require the Bicep starter. For Terraform, use network.addressSpace and subnet address_prefixes."
+  }
 }
 
 # -----------------------------------------------------------------------------

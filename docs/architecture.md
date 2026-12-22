@@ -105,9 +105,10 @@ becomes the default `aliasName` and `displayName`.
 | `technicalResponsible` | no       | string   | Email; emitted as `technicalcontact` tag. Defaults to `owner` |
 | `workloadName`         | no       | string   | Free-text workload/service name; emitted as `workloadname` tag. Defaults to `aliasName` |
 | `network.enabled`      | no       | bool     | Default `false` |
-| `network.addressSpace` | no       | list     | CIDRs for the spoke VNet |
+| `network.addressSpace` | cond.    | list     | Required for static spoke addressing |
+| `network.ipam`         | cond.    | object   | Bicep only: approved `pool` key and IPv4 `prefixLength` instead of `addressSpace` |
 | `network.hubPeering`   | no       | bool     | corp forces `true`; online/sandbox default per archetype config |
-| `network.subnets`      | no       | map      | Passed through to the AVM module |
+| `network.subnets`      | no       | map      | Use `address_prefixes` for static subnets or `prefixLength` to inherit the spoke IPAM pool |
 | `budget.amount`        | cond.    | number   | Required for sandbox; optional otherwise |
 | `budget.contacts`      | no       | list     | Extra emails (owner is added automatically) |
 | `roleAssignments`      | no       | map      | Passed to Terraform AVM or normalized to the supported Bicep AVM shape |

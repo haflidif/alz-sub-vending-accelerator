@@ -33,6 +33,7 @@ param virtualNetworkResourceGroupName string = ''
 param virtualNetworkLocation string = deployment().location
 param virtualNetworkName string = ''
 param virtualNetworkAddressSpace string[] = []
+param virtualNetworkIpamPoolNumberOfIpAddresses string?
 param virtualNetworkSubnets array = []
 param virtualNetworkPeeringEnabled bool = false
 param hubNetworkResourceId string = ''
@@ -74,6 +75,7 @@ module subscriptionVending 'br/public:avm/ptn/lz/sub-vending:0.8.0' = {
     virtualNetworkLocation: virtualNetworkLocation
     virtualNetworkName: virtualNetworkEnabled ? virtualNetworkName : null
     virtualNetworkAddressSpace: virtualNetworkAddressSpace
+    virtualNetworkIpamPoolNumberOfIpAddresses: virtualNetworkIpamPoolNumberOfIpAddresses
     virtualNetworkSubnets: virtualNetworkSubnets
     virtualNetworkPeeringEnabled: virtualNetworkPeeringEnabled
     hubNetworkResourceId: hubNetworkResourceId

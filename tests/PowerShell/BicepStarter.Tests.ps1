@@ -141,6 +141,74 @@ try {
   Assert-Equal 'id-workload' $result.parameters.userAssignedManagedIdentities.value[0].name 'Managed identity conversion is incorrect.'
   Assert-Equal $false $result.parameters.enableTelemetry.value 'Telemetry setting is incorrect.'
   Assert-Equal 0 $result.parameters.resourceProviders.value.Count 'Explicit resource provider configuration was not preserved.'
+  Assert-Equal $false $result.parameters.Contains('virtualNetworkIpamPoolNumberOfIpAddresses') 'Static networks must omit the pool count.'
+
+  $disabled = $request.Clone()
+  $disabled.network = @{ enabled = $false }
+  $disabledResult = ConvertTo-BicepSubscriptionParameters $disabled $platform 'disabled'
+  Assert-Equal 0 $disabledResult.parameters.virtualNetworkAddressSpace.value.Count 'Disabled networks must not request addresses.'
+  Assert-Equal $false $disabledResult.parameters.virtualNetworkPeeringEnabled.value 'Disabled networks must not peer.'
+
+  $ipamPlatform = $platform.Clone()
+  $poolId = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-network/providers/Microsoft.Network/networkManagers/nm-platform/ipamPools/test-pool'
+  $ipamPlatform.ipamPools = @{ testing = $poolId }
+  $ipamRequest = $request.Clone()
+  $ipamRequest.network = @{
+    enabled = $true
+    hubPeering = $false
+    ipam = @{ pool = 'testing'; prefixLength = 24 }
+    subnets = @{
+      app = @{ prefixLength = 26; network_security_group = $request.network.subnets.workload.network_security_group }
+    }
+  }
+  $compileIpam = { ConvertTo-BicepSubscriptionParameters $ipamRequest $ipamPlatform 'ipam' }
+  $params = (& $compileIpam).parameters
+  Assert-Equal 1 $params.virtualNetworkAddressSpace.value.Count 'IPAM must select a single pool.'
+  Assert-Equal $poolId $params.virtualNetworkAddressSpace.value[0] 'Incorrect VNet pool.'
+  Assert-Equal '"256"' ($params.virtualNetworkIpamPoolNumberOfIpAddresses.value | ConvertTo-Json) 'VNet count must be a string.'
+  Assert-Equal $true $params.virtualNetworkPeeringEnabled.value 'IPAM must preserve forced corp peering.'
+  $app = $params.virtualNetworkSubnets.value[0]
+  Assert-Equal $false $app.Contains('addressPrefix') 'An IPAM subnet must not emit a static prefix.'
+  Assert-Equal $poolId $app.ipamPoolPrefixAllocations[0].pool.id 'Subnet must inherit the approved pool.'
+  Assert-Equal '"64"' ($app.ipamPoolPrefixAllocations[0].numberOfIpAddresses | ConvertTo-Json) 'Subnet count must be a string.'
+  Assert-Equal 'allowHttps' $app.networkSecurityGroup.securityRules[0].name 'IPAM must preserve NSG rules.'
+
+  Assert-Throws { ConvertTo-BicepSubscriptionParameters $ipamRequest $platform 'unconfigured' } '*Unknown network.ipam.pool*'
+  $ipamRequest.network.ipam.pool = 'unknown'
+  Assert-Throws $compileIpam '*Unknown network.ipam.pool*'
+  $ipamRequest.network.ipam.pool = $poolId
+  Assert-Throws $compileIpam '*approved pool key*'
+  $ipamRequest.network.ipam.pool = 'testing'
+  $ipamPlatform.ipamPools.testing = $platform.hubNetworkResourceId
+  Assert-Throws $compileIpam '*full AVNM IPAM pool resource ID*'
+  $ipamPlatform.ipamPools.testing = $poolId
+  $ipamRequest.network.enabled = $false
+  Assert-Throws $compileIpam '*network.enabled: true*'
+  $ipamRequest.network.enabled = $true
+  $ipamRequest.network.addressSpace = @('10.0.0.0/24')
+  Assert-Throws $compileIpam '*combine network.ipam*'
+  $ipamRequest.network.Remove('addressSpace')
+  foreach ($key in @('address_prefixes', 'pool', 'ipam_pool_prefix_allocations', 'ipamPoolPrefixAllocations')) {
+    $ipamRequest.network.subnets.app[$key] = @($poolId)
+    Assert-Throws $compileIpam "*does not support: $key*"
+    $ipamRequest.network.subnets.app.Remove($key)
+  }
+  foreach ($invalid in @(1, 30, 24.5, '24', $null)) {
+    $ipamRequest.network.ipam.prefixLength = $invalid
+    Assert-Throws $compileIpam '*network.ipam.prefixLength*'
+  }
+  $ipamRequest.network.ipam.prefixLength = 24
+  $ipamRequest.network.subnets.app.prefixLength = 30
+  Assert-Throws $compileIpam '*app.prefixLength*'
+  $ipamRequest.network.subnets.app.prefixLength = 23
+  Assert-Throws $compileIpam '*capacity*'
+  $ipamRequest.network.subnets.app.prefixLength = 25
+  $ipamRequest.network.subnets.data = @{ prefixLength = 25 }
+  Assert-Equal 2 (& $compileIpam).parameters.virtualNetworkSubnets.value.Count 'Subnets may exactly fill the VNet.'
+  $ipamRequest.network.subnets.extra = @{ prefixLength = 29 }
+  Assert-Throws $compileIpam '*capacity*'
+  $ipamRequest.network = @{ enabled = $true; addressSpace = @($poolId) }
+  Assert-Throws $compileIpam '*IPv4 CIDRs*'
 
   $remoteGatewayPlatform = $platform.Clone()
   $remoteGatewayPlatform.hubNetworkUseRemoteGateways = $true

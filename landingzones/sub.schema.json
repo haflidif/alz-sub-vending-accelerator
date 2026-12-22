@@ -6,6 +6,9 @@
   "type": "object",
   "additionalProperties": false,
 
+  "$defs": {
+    "ipamPrefixLength": { "type": "integer", "minimum": 2, "maximum": 29 }
+  },
   "required": [
     "archetype",
     "location",
@@ -100,23 +103,35 @@
           },
           "minItems": 1
         },
+        "ipam": {
+          "description": "Bicep only. Allocate the spoke and its subnets from an approved platform pool.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["pool", "prefixLength"],
+          "properties": {
+            "pool": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+            "prefixLength": { "$ref": "#/$defs/ipamPrefixLength" }
+          }
+        },
         "hubPeering":   { "type": "boolean" },
         "subnets": {
           "type": "object",
           "additionalProperties": {
             "type": "object",
             "additionalProperties": true,
-            "required": ["address_prefixes"],
             "properties": {
+              "prefixLength": { "$ref": "#/$defs/ipamPrefixLength" },
+              "pool": false,
+              "ipam": false,
+              "ipamPoolPrefixAllocations": false,
+              "ipam_pool_prefix_allocations": false,
+              "addressPrefix": false,
+              "addressPrefixes": false,
               "address_prefixes": {
                 "description": "Terraform supports its AVM subnet contract. The pinned Bicep AVM 0.8.0 currently requires exactly one prefix because its sub-vending wrapper drops additional prefixes.",
                 "type": "array",
                 "items": { "type": "string" },
                 "minItems": 1
-              },
-              "ipam_pool_prefix_allocations": {
-                "type": "array",
-                "items": { "type": "object" }
               },
               "service_endpoints": {
                 "type": "array",
@@ -136,8 +151,32 @@
           }
         }
       },
-      "if":   { "properties": { "enabled": { "const": true } }, "required": ["enabled"] },
-      "then": { "required": ["addressSpace"] }
+      "if": { "required": ["ipam"] },
+      "then": {
+        "required": ["enabled"],
+        "properties": {
+          "enabled": { "const": true },
+          "addressSpace": false,
+          "subnets": {
+            "additionalProperties": {
+              "required": ["prefixLength"],
+              "properties": { "address_prefixes": false }
+            }
+          }
+        }
+      },
+      "else": {
+        "if": { "properties": { "enabled": { "const": true } }, "required": ["enabled"] },
+        "then": { "required": ["addressSpace"] },
+        "properties": {
+          "subnets": {
+            "additionalProperties": {
+              "required": ["address_prefixes"],
+              "properties": { "prefixLength": false }
+            }
+          }
+        }
+      }
     },
 
     "budget": {
