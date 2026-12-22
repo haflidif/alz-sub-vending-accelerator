@@ -17,7 +17,8 @@ Use the **same storage account as the platform** Terraform state, with a
 | Container | `subvending-tfstate` |
 | State key | `<archetype>/<sub-name>.tfstate` (e.g. `corp/prod-corp-erp-001.tfstate`) |
 | Authentication | Microsoft Entra ID (`use_azuread_auth = true`) |
-| RBAC | **Storage Blob Data Contributor** on the **container** (not the SA) |
+| Deployment RBAC | **Storage Blob Data Contributor** on the **container** (not the SA) |
+| Preview RBAC | **Storage Blob Data Reader** on the same container, with no writes or leases |
 
 ### Why same SA, separate container
 
@@ -42,7 +43,8 @@ and dedicated container, then split later if needed.
 
 For a Terraform starter, the recommended path is the
 [`bootstrap/` Terraform module](https://github.com/haflidif/alz-sub-vending-accelerator/tree/main/bootstrap).
-It creates the container, grants the UAMI `Storage Blob Data Contributor` on
+It creates the container, grants the deployment UAMI `Storage Blob Data Contributor`
+and the preview UAMI `Storage Blob Data Reader` on
 the container scope, and writes the backend values to the GitHub repo as
 Actions variables (`BACKEND_RESOURCE_GROUP_NAME`,
 `BACKEND_STORAGE_ACCOUNT_NAME`, `BACKEND_CONTAINER_NAME`).
@@ -65,7 +67,7 @@ terraform {
 }
 ```
 
-Per-subscription state isolation is achieved at `terraform init` time:
+Production per-subscription state isolation is achieved at `terraform init` time:
 
 ```bash
 terraform init \
@@ -81,3 +83,9 @@ GitHub Actions handles this automatically via repo variables
 (`BACKEND_RESOURCE_GROUP_NAME`, `BACKEND_STORAGE_ACCOUNT_NAME`,
 `BACKEND_CONTAINER_NAME`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`)
 and the `state_key` produced by `discover-subs.sh`.
+
+PR previews instead download that blob to an ephemeral local backend.
+They never initialize the remote backend, lease a blob, or upload state.
+The plan uses saved state without live refresh; production always makes a
+fresh, fully refreshed plan after approval. See
+[Read-only previews](../.github/CICD.md#read-only-previews).

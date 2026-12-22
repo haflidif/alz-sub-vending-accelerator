@@ -47,6 +47,7 @@ YAML and the references below when reviewing placement, ownership, and cost.
 | Runtime engine details | [Terraform][terraform] or [Bicep][bicep] (accelerator source; only the selected engine folder exists in a generated repository) |
 | Local helper scripts | [Scripts](../scripts/README.md) |
 | Versioned starter upgrades | [Upgrade runbook](operators/upgrade.md) |
+| Adopting existing subscriptions | [Adoption runbook](operators/adopt-existing-subscription.md) |
 | Subscription retirement | [Advanced operator runbook](operators/retire-subscription.md), with review warnings |
 
 ## Contributing to the accelerator

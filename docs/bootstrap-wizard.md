@@ -65,7 +65,7 @@ is `all`.
 
 | Phase | What happens | Re-runnable? | Side effects |
 |---|---|---|---|
-| `preflight` | Verifies Terraform is `>= 1.10.0` and `< 2.0.0`, Azure CLI is 2.64.0 or newer, GitHub CLI is 2.50.0 or newer, and PowerShell is 7.2 or newer. Resolves a GitHub token from `$env:GITHUB_TOKEN` or `gh auth token` without persisting it. Verifies the Azure session matches the configured tenant. | Always | None |
+| `preflight` | Verifies Terraform is `>= 1.10.0` and `< 2.0.0`, Azure CLI is 2.76.0 or newer, GitHub CLI is 2.50.0 or newer, and PowerShell is 7.2 or newer. Resolves a GitHub token from `$env:GITHUB_TOKEN` or `gh auth token` without persisting it. Verifies the Azure session matches the configured tenant. | Always | None |
 | `configure` | Prompts you for every bootstrap input, grouped by concern (see [Group reference](#group-reference-configure-phase)). Persists to `bootstrap/.bootstrap-inputs.json` (gitignored) **atomically per group**. Ctrl-C never loses more than one group's progress. On rerun, current values are shown as defaults; press Enter to keep. | Always; keep or edit per group | Writes to `.bootstrap-inputs.json` + rotates `.bak` |
 | `validate` | Calls Azure (resource-group/SA/MG existence) + GitHub (`/user`, `/repos/...`, team/user lookups) to confirm the inputs are sane **before** `terraform apply` discovers them. Catches typos, missing scopes, wrong tenant, MG ID format mistakes. | Always | None — read-only |
 | `terraform` | Renders `terraform.tfvars.json` from the sidecar (drift-aware — warns on hand-edits), runs `terraform init` (with `-reconfigure` when `-Reconfigure` is set), `terraform plan -out=tfplan`, then asks before `apply`. | Initial bootstrap or partial-failure recovery | Writes `terraform.tfvars.json`, runs Terraform |
@@ -339,9 +339,10 @@ Enforced regardless of `-AutoApprove` or `-NonInteractive`:
      `az role assignment list --assignee <principalId> --all`, so if
      someone manually added extra roles to the same UAMI, you'll see
      them and can choose whether to revoke them.
-2. **3 Federated Identity Credentials** on the UAMI — deleted
-   implicitly when the UAMI itself is removed (Azure cascades).
-3. **The pipeline UAMI**.
+2. **Federated Identity Credentials** on both identities, deleted
+   implicitly with their identity (Azure cascades). The Bicep preview custom
+   role is also removed after its assignments.
+3. **Both preview and deployment UAMIs**.
 4. **Terraform state container** (Terraform starter only, opt-in via
    `-IncludeStateContainer`, and only when empty).
 
@@ -355,7 +356,8 @@ Management Group.
 2. **`production` Environment** (or whatever
    `production_environment_name` was set to).
 3. **Managed Actions repository variables**:
-   - `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`
+   - `AZURE_PREVIEW_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`
+   - `AZURE_DEPLOYMENT_CLIENT_ID` in the production environment only
    - `VENDING_ENGINE`, `ALZ_ROOT_MANAGEMENT_GROUP_ID`,
      `AZURE_DEPLOYMENT_LOCATION`
    - Terraform only: `BACKEND_RESOURCE_GROUP_NAME`,

@@ -83,9 +83,10 @@ Hub peering defaults `hubNetworkUseRemoteGateways` to `false`. Set it to
 configured for gateway transit. The upstream AVM defaults this setting to
 `true`, which causes peering creation to fail for gateway-less hubs.
 
-The wrapper also exposes `existingSubscriptionId` for non-creating validation
-and future adoption scenarios. Normal vending leaves it empty and creates a
-new subscription alias.
+Requests that set `subscriptionId` pass it as `existingSubscriptionId` with an
+empty billing scope, so no subscription alias is created. See
+[adopting an existing subscription](../docs/operators/adopt-existing-subscription.md).
+Normal vending leaves it empty and creates a new subscription alias.
 
 Platform configuration keeps management groups as full resource IDs. The
 request compiler passes the final name segment to the AVM because version

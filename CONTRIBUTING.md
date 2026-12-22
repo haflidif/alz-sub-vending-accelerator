@@ -116,6 +116,7 @@ Run the smallest relevant checks before you open a PR:
 - `tests/PowerShell/SubscriptionVending.Tests.ps1`
 - `tests/PowerShell/BicepStarter.Tests.ps1`
 - `tests/PowerShell/Upgrade.Tests.ps1`
+- `tests/PowerShell/DeploymentResult.Tests.ps1` (requires Terraform on PATH)
 - `tests/scripts/discover-subs.Tests.sh`
 - JSON Schema validation for subscription requests and Bicep platform config
 - `terraform fmt -check` and `terraform validate`

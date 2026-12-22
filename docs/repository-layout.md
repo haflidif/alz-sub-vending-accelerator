@@ -48,7 +48,10 @@ subscription-vending/
 │   ├── CICD.md                      # ★ CI/CD reference (workflows + scripts)
 │   ├── dependabot.yml               # Weekly/monthly dependency updates
 │   ├── scripts/
-│   │   └── discover-subs.sh         # Matrix builder consumed by both workflows
+│   │   ├── discover-subs.sh         # Matrix builder consumed by both workflows
+│   │   ├── Initialize-TerraformPreview.ps1 # Read-only state snapshot and local backend
+│   │   ├── DeploymentResult.psm1    # Shared deployment status and failure classification
+│   │   └── Write-DeploymentResult.ps1 # Result gate, registration checks, sanitized receipt
 │   └── workflows/
 │       ├── apply.yml                # Push to main + dispatch → selected engine deploy
 │       └── pr-validate.yml          # PR → schema + contract + engine preview
@@ -71,7 +74,7 @@ subscription-vending/
 │   ├── terraform.tf                 # Provider versions for the bootstrap layer
 │   ├── locals.tf                    # Billing-scope path string resolution
 │   ├── variables.tf                 # ~20 operator inputs (validated)
-│   ├── main.tf                      # UAMI + 3 FICs + RBAC + container + GitHub
+│   ├── main.tf                      # Preview/deployment UAMIs, FICs, RBAC, container, GitHub
 │   ├── migrations.tf                # Bootstrap state-address migrations
 │   ├── files.tf                     # Skeleton seeder + auto.tfvars renderer + CODEOWNERS
 │   ├── outputs.tf                   # UAMI principal_id, billing-role reminder

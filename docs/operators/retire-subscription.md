@@ -12,6 +12,11 @@ step and is different from [undoing bootstrap](../bootstrap-wizard.md#destroying
 > separately reviewed retirement plan. Moving this page does not validate
 > its destructive operations.
 
+> **Adopted subscriptions:** if the request sets `subscriptionId`, the
+> subscription was not created by the accelerator. Skip cancellation unless
+> its owner asks for it, and remove the `vendingrequest` tag. See
+> [Adopting an existing subscription](adopt-existing-subscription.md).
+
 Subscription **cancellation** in Azure is a soft delete. The subscription
 enters `Disabled` state for 90 days before being permanently deleted by the
 platform. Terraform repositories must also manage their state blob. Bicep

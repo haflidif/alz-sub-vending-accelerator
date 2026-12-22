@@ -11,6 +11,17 @@ template itself, not the AVM modules pinned by the engines. See
 
 ### Added
 
+- Separate read-only preview and production deployment identities, with
+  production-only OIDC trust and an environment-scoped deployment client ID.
+- Automatic Terraform state-snapshot previews without remote state writes,
+  and read-only Bicep validation/what-if using `ProviderNoRbac`.
+- A shared deployment-result gate, sanitized per-run receipts, registration
+  completion checks, and explicit partial/transient/terminal outcomes.
+- Adoption of existing subscriptions in both engines through `subscriptionId`,
+  with a preflight that checks hierarchy, ownership, and resource conflicts,
+  a `vendingrequest` ownership tag, and `lifecycle` in deployment receipts.
+- Migration guidance for existing generated repositories, retry guidance,
+  and regression fixtures for preview and deployment failures.
 - Added a permanent product mandate defining the accelerator as the governed
   subscription-vending step after the official ALZ Accelerator establishes the
   platform landing zone.

@@ -33,7 +33,7 @@ billing scope and defaults to `default`. It lets one vending repository span
 multiple billing scopes, such as MCA for production and EA for sandbox.
 
 **Bootstrap**: One-shot Terraform module under `bootstrap/` that
-creates the pipeline UAMI, federated credentials, MG-scoped RBAC,
+creates separate preview and deployment UAMIs, federated credentials, MG-scoped RBAC,
 GitHub repo / variables / environment / branch protection, and seeds
 the selected Terraform or Bicep runtime into the new repo. Run by an operator
 from a workstation.
@@ -94,13 +94,11 @@ large organisations. Billing scope path:
 **FIC** — Federated Identity Credential. Azure resource attached to a
 UAMI (or app registration) that trusts a specific OIDC issuer + subject
 combination. Lets GitHub Actions request an Azure access token without
-any client secret. `bootstrap/` creates three FICs on the pipeline
-UAMI:
+any client secret. `bootstrap/` creates one FIC on each identity:
 
 ```
-repo:<owner>/<repo>:ref:refs/heads/main      ← apply.yml on push to main
-repo:<owner>/<repo>:pull_request             ← pr-validate.yml on PR
-repo:<owner>/<repo>:environment:production   ← apply.yml's apply job (gated)
+repo:<owner>/<repo>:pull_request            (preview UAMI)
+repo:<owner>/<repo>:environment:production  (deployment UAMI, approval-gated)
 ```
 
 See [OIDC subject claims](../.github/CICD.md#oidc-subject-claims-federated-credentials).

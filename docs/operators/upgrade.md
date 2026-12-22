@@ -40,6 +40,12 @@ The command does not manage:
 
 The exact boundary is declared in `upgrade-manifest.json`.
 
+Identity separation requires a coordinated control-plane migration as well
+as updated runtime files. Existing shared identities must lose their PR and
+branch trust. Follow [Migrate existing identities](../../.github/CICD.md#migrate-existing-identities)
+before resuming vending. The upgrade command alone cannot change Azure
+permissions or GitHub environment variables.
+
 ## Prepare the repository
 
 Before previewing an upgrade:

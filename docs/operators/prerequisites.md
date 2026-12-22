@@ -15,7 +15,7 @@ available in your PowerShell terminal:
 |---|---|---|
 | PowerShell | 7.2 or newer | `$PSVersionTable.PSVersion` |
 | Terraform | `>= 1.10.0` and `< 2.0.0` | `terraform version` |
-| Azure CLI | 2.64.0 or newer | `az version` |
+| Azure CLI | 2.76.0 or newer (read-only Bicep validation) | `az version` |
 | GitHub CLI | 2.50.0 or newer | `gh version` |
 
 Obtain an [accelerator source checkout][source] containing `bootstrap/`,
@@ -32,7 +32,7 @@ and reach Azure and GitHub APIs.
 | Terraform runtime only: an existing state storage account with Entra ID authentication | `az storage account list --subscription <mgmt-sub> -o table`; see [State storage](../state-storage.md) |
 | Billing scope IDs and a person authorized to grant subscription-creation permissions | Use the agreement-specific [discovery and permission guidance](../billing-scopes.md) |
 | Optional hub VNet when requests use hub peering | `az network vnet show --ids <id>` |
-| Azure CLI signed into the platform tenant, with rights to create the pipeline identity and assign roles at the required scopes | `az account show`; check the resource and permission inventory in the [bootstrap reference][bootstrap-reference] |
+| Azure CLI signed into the platform tenant, with rights to create both pipeline identities, assign roles, and create the Bicep preview custom role at the required scopes | `az account show`; check the resource and permission inventory in the [bootstrap reference][bootstrap-reference] |
 | Terraform runtime only: permission to create the vending state container | Confirm access to the selected storage account |
 
 In a green-field test tenant, first establish the management-group hierarchy

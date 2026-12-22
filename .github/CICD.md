@@ -40,9 +40,10 @@ Output written to `$GITHUB_OUTPUT`:
 - `count=<int>` — used by downstream jobs as `if: needs.discover.outputs.count != '0'`
 - `shared_changed=<bool>` — lets the push workflow explain why no automatic fleet deployment occurred
 
-`state_key` is always `<archetype>/<name>.tfstate` — this is what the
-`terraform init -backend-config="key=…"` step in each job uses. Per-sub
-state isolation is enforced here. Bicep ignores this compatibility field.
+`state_key` is always `<archetype>/<name>.tfstate`. Production uses it in
+`terraform init -backend-config="key=…"`; preview downloads the same blob
+into a local snapshot. Per-sub state isolation is enforced here.
+Bicep ignores this compatibility field.
 
 `VENDING_ENGINE` must be `terraform` or `bicep`. A change to Terraform
 runtime `.tf` files selects all requests in a Terraform repository. A change
@@ -64,20 +65,59 @@ shared implementation.
    was intentionally deferred and explains how to run `mode=all`.
 3. The matching engine job fans out over the matrix, with at most five
    subscriptions in parallel:
-   - Logs into Azure via `azure/login@v3` using OIDC against the operator's UAMI (FIC matches the trigger — branch / PR / environment).
+   - Logs into Azure via `azure/login@v3` using the deployment UAMI, whose
+     only federated credential matches the production environment.
+   - Runs the adoption preflight. For requests with `subscriptionId` it checks
+     the subscription and claims it with the `vendingrequest` tag. See
+     [adopting an existing subscription](../docs/operators/adopt-existing-subscription.md).
    - Terraform initializes the per-sub backend, creates a saved plan, applies
-     it, captures structured Terraform outputs, and uploads the plan and
-     output artifacts.
+     it, and captures structured outputs and operation events locally.
    - Bicep compiles the YAML request, starts `az deployment mg create`
      asynchronously, and reports the Azure provisioning state every 30
      seconds.
 
-Both engines publish a GitHub job summary containing the request path,
-deployment status, subscription ID, and engine-specific operational details.
-The Bicep summary also reports the stable deployment name, budget resource ID,
-and any resource-provider registration failures. Failed Bicep deployments add
-the Azure error object to the summary and retain the deployment response as an
-artifact.
+Both engines use the same result gate and publish a job summary plus
+`deployment-receipt.json`. A successful Azure deployment alone is not enough:
+required subscription identifiers and registration results must be present.
+The Bicep gate also checks the AVM's failed-provider and failed-feature outputs.
+Terraform failures retain resource addresses from structured operation events.
+Failed Bicep deployments are inspected recursively for failed child operations.
+
+After a successful engine run, the gate verifies that the requested resource
+providers and features are actually Registered. It waits up to ten minutes
+for asynchronous registration before reporting a partial result. Terraform
+registration targets come from its applied state, and Bicep targets come from
+the compiled parameters or bundled defaults. No registration writes occur in
+this verification step. Failed verification is explicit, not treated as
+successful configuration.
+
+| Status | Meaning | Operator action |
+|---|---|---|
+| `Ready` | Engine execution succeeded, required result evidence is valid, and required registrations are complete | Review the receipt before handoff |
+| `Partial` | A subscription or completed resource operation exists, but required configuration or evidence is incomplete | Inspect every listed failure; correct inputs or permissions where needed |
+| `RetryableFailure` | No completed resources are known and a recognized transient failure occurred | Wait for any in-flight operation, then explicitly retry |
+| `TerminalFailure` | No completed resources are known and the error is not recognized as transient, or evidence is invalid | Investigate and correct the cause before rerunning |
+
+Every status except `Ready` fails the job. `retryable` indicates a recognized
+transient condition, not permission to retry automatically. Policy, permission,
+and template errors require correction. `Partial` does not promise that the
+subscription is usable, and a missing subscription ID does not prove that
+Azure created nothing.
+
+Receipts contain run/commit identity, lifecycle status, subscription identifiers,
+registration checks, and failed resource targets/error codes. They are retained
+for seven days with the existing artifact retention policy. This is a per-run
+record, not the long-term receipt store or notification integration planned
+separately. Raw Terraform outputs/events, state, binary plans, Azure response
+bodies, diagnostic messages, and arbitrary tags are not uploaded. Error
+messages can contain sensitive provider payloads; use access-controlled
+workflow logs and Azure deployment records for those details.
+
+To retry, use **Actions > Apply > Run workflow**, select `main`, set
+`mode=single`, and enter the same request path. Keep the request name, alias,
+and Terraform state key unchanged. Check that any timed-out Azure deployment
+has finished first. The retry reconciles the request normally and requires
+production approval; it does not create a new request or bypass the gate.
 
 The `production` GitHub Environment gates every job in this matrix —
 required reviewers are configured by `bootstrap/` from
@@ -85,14 +125,13 @@ required reviewers are configured by `bootstrap/` from
 
 ## OIDC subject claims (federated credentials)
 
-`bootstrap/` creates **three** federated identity credentials on the
-pipeline UAMI, matching the workflows' trigger contexts:
+`bootstrap/` creates separate preview and deployment UAMIs, each with one
+federated credential. There is no branch-only credential on either identity:
 
 | Display name | Subject | Used by |
 |---|---|---|
-| `github-branch-main` | `repo:<owner>/<repo>:ref:refs/heads/main` | `push` to `main` |
-| `github-pull-request` | `repo:<owner>/<repo>:pull_request` | `pull_request` (any branch) |
-| `github-env-production` | `repo:<owner>/<repo>:environment:production` | jobs that declare `environment: production` (i.e. `apply.yml`) |
+| `github-pull-request` (preview UAMI) | `repo:<owner>/<repo>:pull_request` | PR previews |
+| `github-env-production` (deployment UAMI) | `repo:<owner>/<repo>:environment:production` | approved production jobs in `apply.yml` |
 
 If you rename `main` or the production environment, both the FIC subject
 and the workflow YAML must change in lock-step.
@@ -104,7 +143,8 @@ repo:
 
 | Variable | Source | Used by |
 |---|---|---|
-| `AZURE_CLIENT_ID` | `azurerm_user_assigned_identity.pipeline.client_id` | `azure/login@v3` |
+| `AZURE_PREVIEW_CLIENT_ID` | `azurerm_user_assigned_identity.preview.client_id` | PR login and Terraform preview |
+| `AZURE_DEPLOYMENT_CLIENT_ID` (production environment only) | `azurerm_user_assigned_identity.pipeline.client_id` | Production login and Terraform apply |
 | `AZURE_TENANT_ID` | Platform sub's tenant ID | `azure/login@v3` + `terraform init -backend-config=tenant_id=` |
 | `AZURE_SUBSCRIPTION_ID` | `platform_subscription_id` | `azure/login@v3` + `terraform init -backend-config=subscription_id=` |
 | `VENDING_ENGINE` | Selected starter | Workflow routing and discovery validation |
@@ -116,6 +156,69 @@ repo:
 
 Plus `AZAPI_RETRY_GET_AFTER_PUT_MAX_TIME=60m` (env-level only, not a
 repo variable) — covers slow subscription-alias propagation.
+
+## Read-only previews
+
+Preview has Reader access to the ALZ management group, platform subscription,
+and connectivity scope. It has no SubscriptionCreator, Contributor, User
+Access Administrator, or state-write grants.
+
+Terraform downloads the current state blob with Storage Blob Data Reader,
+uses an ephemeral local backend, and runs `plan -refresh=false -lock=false`.
+Missing blobs represent new requests; denied access is an error, not an
+empty-state fallback. Local state and saved plans are never uploaded.
+Provider auto-registration is disabled in preview.
+
+This is a speculative comparison against saved state, not a drift check.
+Terraform can still read data sources during planning. The AVM module's
+tenant-scoped subscription aliases cannot reliably be refreshed with Reader
+alone. See [the upstream API limitation](https://github.com/hashicorp/terraform-provider-azurerm/issues/27265).
+Production always creates a new, fully refreshed remote-state plan after
+approval. It never applies the PR plan.
+
+Bicep uses `--validation-level ProviderNoRbac` for both validate and what-if
+(Azure CLI 2.76.0 or later), plus a custom role containing only
+`Microsoft.Resources/deployments/validate/action` and
+`Microsoft.Resources/deployments/whatIf/action`. Preview does not prove the
+deployment identity's billing or write permissions. ARM can also leave
+new-subscription-dependent resources unevaluated; review what-if diagnostics.
+
+PR workflows can read state, which can contain sensitive data. Restrict
+contributors to trusted users, review workflow changes, and do not approve
+untrusted fork workflows merely to get a preview.
+
+## Migrate existing identities
+
+Upgrading runtime files does not create identities or change their trusts.
+Coordinate this migration in a maintenance window before accepting new
+requests:
+
+1. Preserve the existing bootstrap state and inputs. Confirm the source
+   handoff is complete (`repository_source_handoff_complete = true`) and no
+   `github_repository_file` resources remain managed. Do not reseed files.
+2. From an updated accelerator source, review a bootstrap plan using that
+   saved state. It must retain `azurerm_user_assigned_identity.pipeline`
+   and its billing grants, create the preview UAMI and read-only roles,
+   remove the deployment UAMI's branch and PR credentials, remove the
+   legacy repository `AZURE_CLIENT_ID`, and set the two new client-ID
+   variables. Apply the reviewed control-plane plan.
+3. Upgrade the generated workflows and helper scripts through a reviewed
+   PR. Until both sides are updated, old previews intentionally fail rather
+   than use deployment permissions. Do not restore the old PR credential.
+4. Verify the deployment UAMI has only the production-environment trust.
+   Check for manually added or organization-level legacy variables and
+   credentials too. Grant billing roles only to `uami_principal_id`, never
+   `preview_principal_id`.
+5. Verify a Terraform state-based plan or Bicep what-if with the preview
+   identity. Then run one approved `Apply` on `main`. Never test separation
+   by running PR code under the deployment identity.
+
+Keep the production environment restricted to the default branch with
+required reviewers. Bootstrap uses an explicit branch policy, so disabling
+branch protection does not allow PR refs to enter production. The shipped Apply jobs also restrict execution to
+`main`; customized branch/environment names must be updated consistently.
+Rolling back workflows must not restore shared identity trust. If necessary,
+pause vending until both control-plane and runtime configuration agree.
 
 ## Required status checks
 
@@ -153,6 +256,10 @@ down — see
 | Preview succeeds in PR but `apply` blocks forever | No reviewer has approved the `production` environment. | Settings → Environments → `production` → review the run, or update the environment reviewers in GitHub Settings. |
 | The only reviewer cannot approve their own deployment | Self-review prevention is enabled, as intended. | While the job is pending, a repository administrator can select **Start all waiting jobs**, choose the environment, enter an audit comment, and confirm the per-run bypass. |
 | `Error: state blob is already locked` | A previous `apply` job died without releasing the lease. | Azure portal → state SA → container → blob → break lease. Or `terraform force-unlock <lock-id>` from a workstation that has access. |
+| Preview identity is missing or login fails after an upgrade | Runtime files were upgraded without the control-plane migration | Follow [Migrate existing identities](#migrate-existing-identities); never fall back to the deployment identity |
+| `Partial` with `RegistrationIncomplete` | A provider or feature is still registering | Check Azure provider/feature registration and the receipt, then retry the same request explicitly |
+| `Partial` with `RegistrationFailed` | A provider or feature registration failed or its state is unknown | Inspect the named provider/feature and correct the cause before retrying |
+| `MissingRequiredOutput` or `InvalidDeploymentEvidence` | Required result evidence is missing or malformed | Fix the engine/output contract; do not treat the subscription as Ready |
 | `mode=single` workflow_dispatch fails with `not found: …` | `SUB_PATH` doesn't resolve to a real file. | `discover-subs.sh` will append `.yaml` if missing — check the typed path and the actual filename. |
 
 ## See also

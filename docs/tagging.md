@@ -34,6 +34,10 @@ If a sub.yaml's `tags:` map contains a key that also appears in any governed
 layer, the selected engine rejects the request and lists the offending keys.
 Add only **net-new** free-form tags in the `tags:` map.
 
+The `vendingrequest` key is also reserved. The accelerator writes it only on
+[adopted subscriptions](operators/adopt-existing-subscription.md) to record
+which request manages them.
+
 ---
 
 ## Tag baseline (CAF-aligned)

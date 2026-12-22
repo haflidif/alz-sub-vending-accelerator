@@ -45,6 +45,9 @@ Most-used optional fields:
   the platform operator. It can be required by platform policy.
 - `billingScopeKey`: Selects a configured billing scope and defaults to
   `default`. See [`docs/billing-scopes.md`](../docs/billing-scopes.md).
+- `subscriptionId`: Adopts an existing subscription instead of creating one.
+  Cannot be combined with `aliasName`, `displayName`, or `billingScopeKey`.
+  See [adopting an existing subscription](../docs/operators/adopt-existing-subscription.md).
 - `workload` — `Production` (default) or `DevTest` (requires EA/MCA Dev/Test entitlement).
 - `tags` — free-form tag map merged on top of governed layers. **Reserved keys** (identity, mandatory, archetype, cost-allocation) cannot appear here.
 - `network` — `{ enabled, addressSpace, hubPeering, subnets }`. When `enabled: true`, `addressSpace` is required.
