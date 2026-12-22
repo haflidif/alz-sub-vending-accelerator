@@ -396,11 +396,14 @@ $capture | ConvertTo-Json | Set-Content -LiteralPath $env:SUBSCRIPTION_VENDING_T
   Assert-Equal $false ($applyWorkflow -match "deployment_name=.*github\.run_id") 'Bicep apply deployment names must not depend on the workflow run ID.'
   Assert-Matches $applyWorkflow 'az deployment mg create(?s).*?--no-wait' 'Bicep apply must start asynchronously so workflow progress can be reported.'
   Assert-Matches $applyWorkflow 'Deployment state: \$\{provisioning_state\}\. Elapsed: \$\{elapsed\}s\.' 'Bicep apply must report deployment progress.'
-  Assert-Equal 2 ([regex]::Matches($applyWorkflow, '## Subscription vending result').Count) 'Both runtime engines must publish a deployment summary.'
+  Assert-Equal 2 ([regex]::Matches($applyWorkflow, '\./\.github/scripts/Write-DeploymentResult\.ps1').Count) 'Both runtime engines must enforce the shared result gate and publish a receipt.'
   Assert-Matches $applyWorkflow 'terraform output -json > vending-outputs\.json' 'Terraform apply must capture structured outputs.'
-  Assert-Matches $applyWorkflow '\.subscription_resource_id\.value' 'Terraform summary must publish the subscription resource ID.'
-  Assert-Matches $applyWorkflow '\.effective_tags\.value' 'Terraform summary must publish effective tags.'
-  Assert-Matches $applyWorkflow '\.properties\.outputs\.subscriptionId\.value' 'Bicep summary must publish the subscription ID.'
+  $resultModule = Get-Content -LiteralPath (Join-Path $repositoryRoot '.github/scripts/DeploymentResult.psm1') -Raw
+  Assert-Matches $resultModule '\.subscription_resource_id\.value' 'Terraform result must include the subscription resource ID.'
+  Assert-Matches $resultModule '\.subscriptionId\.value' 'Bicep result must include the subscription ID.'
+  Assert-Matches $applyWorkflow 'terraform apply -input=false -no-color -json tfplan \| tee apply-events\.jsonl' 'Terraform failures must retain structured operation evidence locally.'
+  Assert-Equal 2 ([regex]::Matches($applyWorkflow, 'path: (terraform|bicep)/deployment-receipt\.json').Count) 'Only sanitized deployment receipts may be uploaded.'
+  Assert-Equal $false ($applyWorkflow -match 'path:.*(deployment\.json|vending-outputs\.json)') 'Raw engine responses must not be uploaded.'
   Assert-Matches $applyWorkflow 'BICEP_DEPLOYMENT_ELAPSED_SECONDS' 'Bicep summary must publish elapsed deployment time.'
   $workflowActionReferences = [regex]::Matches(
     "$prValidateWorkflow`n$applyWorkflow",

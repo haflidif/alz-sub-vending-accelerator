@@ -104,6 +104,8 @@ jobs:
             || { echo "::error::Billing role helper test is missing"; exit 1; }
           [[ -f tests/PowerShell/Upgrade.Tests.ps1 ]] \
             || { echo "::error::upgrade test is missing"; exit 1; }
+          [[ -f tests/PowerShell/DeploymentResult.Tests.ps1 ]] \
+            || { echo "::error::deployment result test is missing"; exit 1; }
           [[ -f tests/scripts/discover-subs.Tests.sh ]] \
             || { echo "::error::discovery test is missing"; exit 1; }
           echo "available=true" >> "$GITHUB_OUTPUT"
@@ -164,6 +166,11 @@ jobs:
           terraform fmt -check -recursive
           terraform init -backend=false
           terraform validate
+
+      - name: Test read-only previews and deployment result gates
+        if: steps.accelerator.outputs.available == 'true'
+        shell: pwsh
+        run: ./tests/PowerShell/DeploymentResult.Tests.ps1
 
       - name: Validate runtime Terraform
         if: hashFiles('terraform/**') != ''
