@@ -714,6 +714,41 @@ function Configure-IdentityLocation {
         -ValidationMessage 'Invalid managed-identity name.'
 }
 
+function Configure-BicepResourceProviders {
+    param([hashtable] $Inputs, [bool] $NewSetup)
+
+    $providers = $Inputs['bicep_resource_providers']
+    $mode = if ($NewSetup) { 'Disabled' } elseif ($null -eq $providers) { 'Default' } elseif ($providers.Count -eq 0) { 'Disabled' } else { 'Custom' }
+    $summary = @()
+    if (-not $NewSetup) {
+        $summary += "Explicit resource provider registration: $mode"
+        if ($mode -eq 'Custom') { $summary += ($providers.Keys -join ', ') }
+    }
+    if (-not (Edit-Group -Title 'Bicep resource provider registration' -SummaryLines $summary)) { return }
+
+    $choice = Read-PromptChoice -Label 'Explicit registration' -Choices @('Disabled', 'Default', 'Custom') -Default $mode `
+        -HelpText 'Disabled (recommended) skips the registration script. Default registers the standard list. Custom registers only selected namespaces. Both registration options deploy supporting infrastructure.'
+    switch ($choice) {
+        'Disabled' { $Inputs.bicep_resource_providers = @{} }
+        'Default'  { $Inputs.bicep_resource_providers = $null }
+        'Custom' {
+            $current = if ($mode -eq 'Custom') { $providers.Keys -join ', ' } else { '' }
+            $names = Read-PromptString -Label 'Provider namespaces, comma-separated' -Default $current `
+                -HelpText 'Example: Microsoft.Network, Microsoft.Storage' `
+                -Validator { param($v) -not ($v.Trim() -split '\s*,\s*' -notmatch '^[A-Za-z0-9]+(\.[A-Za-z0-9-]+)+$').Count } `
+                -ValidationMessage 'Enter one or more provider namespaces separated by commas.'
+            $selected = @{}
+            foreach ($name in ($names.Trim() -split '\s*,\s*')) {
+                $selected[$name] = @()
+                if ($null -ne $providers -and $providers.Contains($name)) {
+                    $selected[$name] = $providers[$name]
+                }
+            }
+            $Inputs.bicep_resource_providers = $selected
+        }
+    }
+}
+
 function Configure-State {
     param([hashtable] $Inputs)
 
@@ -1374,6 +1409,7 @@ function Invoke-Configure {
         Write-Header 'Configure: skipping (NonInteractive)'
         return
     }
+    $newSetup = $Inputs.Count -eq 1 -and $Inputs.Contains('starter_name')
     Configure-IdentityLocation $Inputs ; Save-Inputs -Path $InputsPath -Inputs $Inputs
     if ($Inputs.starter_name -eq 'terraform') {
         Configure-State $Inputs        ; Save-Inputs -Path $InputsPath -Inputs $Inputs
@@ -1382,6 +1418,7 @@ function Invoke-Configure {
         $Inputs.Remove('state_storage_account_resource_group_name')
         $Inputs.Remove('state_storage_account_name')
         $Inputs.Remove('state_container_name')
+        Configure-BicepResourceProviders -Inputs $Inputs -NewSetup $newSetup
         Save-Inputs -Path $InputsPath -Inputs $Inputs
         Write-Skip 'Terraform runtime state configuration is not used by the Bicep starter.'
     }

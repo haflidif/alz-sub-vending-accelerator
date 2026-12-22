@@ -141,6 +141,13 @@ try {
   Assert-Equal 'id-workload' $result.parameters.userAssignedManagedIdentities.value[0].name 'Managed identity conversion is incorrect.'
   Assert-Equal $false $result.parameters.enableTelemetry.value 'Telemetry setting is incorrect.'
   Assert-Equal 0 $result.parameters.resourceProviders.value.Count 'Explicit resource provider configuration was not preserved.'
+  $providerPlatform = $platform.Clone()
+  $providerPlatform.Remove('resourceProviders')
+  $standard = ConvertTo-BicepSubscriptionParameters $request $providerPlatform 'standard'
+  Assert-Equal $false $standard.parameters.Contains('resourceProviders') 'Default registration must leave the pinned Bicep list in effect.'
+  $providerPlatform.resourceProviders = @{ 'Microsoft.Network' = @() }
+  $custom = ConvertTo-BicepSubscriptionParameters $request $providerPlatform 'custom'
+  Assert-Equal '{"Microsoft.Network":[]}' (ConvertTo-Json $custom.parameters.resourceProviders.value -Compress) 'Custom registration must pass only the selected providers.'
   Assert-Equal $false $result.parameters.Contains('virtualNetworkIpamPoolNumberOfIpAddresses') 'Static networks must omit the pool count.'
 
   $disabled = $request.Clone()

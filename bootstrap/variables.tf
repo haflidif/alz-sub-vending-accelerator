@@ -13,6 +13,20 @@ variable "starter_name" {
   }
 }
 
+variable "bicep_resource_providers" {
+  type        = map(list(string))
+  default     = null
+  description = "Bicep only: {} disables explicit registration (recommended), null uses the standard list, or map selected provider namespaces to feature lists."
+
+  validation {
+    condition = var.bicep_resource_providers == null ? true : alltrue([
+      for namespace, features in var.bicep_resource_providers :
+      can(regex("^[A-Za-z0-9]+(\\.[A-Za-z0-9-]+)+$", namespace)) && features != null
+    ])
+    error_message = "Use provider namespaces such as Microsoft.Network with a list of features (or [])."
+  }
+}
+
 variable "platform_subscription_id" {
   type        = string
   description = "Subscription that owns the platform Terraform state SA and the pipeline UAMI."

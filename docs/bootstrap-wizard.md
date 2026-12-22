@@ -100,6 +100,7 @@ than one group.
 |---|---|---|---|
 | 1 | `IdentityLocation` | `tenant_id`, `platform_subscription_id`, `location`, `uami_resource_group_name`, `uami_name` | GUID format, Azure-region name |
 | 2 | `State` | Terraform only: `state_storage_account_resource_group_name`, `state_storage_account_name`, `state_container_name` | Storage-account naming rules (3-24 lowercase alphanumeric) |
+| 2 | `BicepResourceProviders` | Bicep only: `Disabled` (recommended for new setups), `Default` or `Custom` | Custom requires one or more comma-separated provider namespaces. |
 | 3 | `Rbac` | `alz_root_management_group_id`, `connectivity_subscription_id`, `grant_user_access_administrator` | Bare MG name (not a full resource ID), GUID for sub IDs |
 | 4 | `GitHubRepo` | `github_owner`, `github_repository_name`, `github_repository_visibility`, `github_default_branch`, `create_github_repository`, `github_oidc_subject_mode` | GitHub handle format and optional immutable owner-ID resolution |
 | 5 | `BranchProtection` | `enforce_branch_protection`, `branch_protection_required_status_checks`, `branch_protection_required_approving_review_count` | Use exact job names without the workflow prefix. Defaults: `YAML schema validation` and `PR Validate Result`. |
@@ -111,6 +112,12 @@ than one group.
 | 11 | `CostAllocation` | `cost_allocation_tag` object: `name` / `required` / `pattern` | Tag-key naming for `name`, optional regex compiles |
 | 12 | `CodeOwners` | `codeowners_default_team` (single handle), `codeowners_archetype_teams` (per-archetype overrides) | `@user` or `@org/team` format |
 | 13 | `Skeleton` | `copy_skeleton_files`, `skeleton_commit_author`, `skeleton_commit_email` | Email format; source ownership is relinquished automatically after the first successful apply |
+
+For noninteractive Bicep setups, set `bicep_resource_providers` in
+`.bootstrap-inputs.json` to `{}` for Disabled, `null` for Default, or a map
+such as `{"Microsoft.Network": [], "Microsoft.Storage": []}` for Custom.
+Omitting the setting keeps the standard list for compatibility. The wizard
+preserves saved choices. See [registration behavior](../bicep/README.md#resource-provider-registration).
 
 The production reviewer check is advisory. A one-person setup can continue
 without changing the secure `prevent_self_review` default. When that person

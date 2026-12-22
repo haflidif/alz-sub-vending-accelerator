@@ -97,15 +97,23 @@ accelerator disables that limited budget path and deploys one subscription
 budget through `modules/budget.bicep`, preserving the Terraform starter's
 separate actual and forecast notifications.
 
-The AVM's default resource-provider registration uses an Azure deployment
-script and supporting identity, storage, and private networking resources.
-Omit `resourceProviders` to keep that full default. Set it to a provider map to
-control registration, or `{}` when providers are managed by another platform
-process.
+## Resource provider registration
 
-The pinned default provider map is stored in
-`default-resource-providers.json` so the wrapper remains deterministic for AVM
-version 0.8.0.
+The Bicep bootstrap wizard offers three choices for explicit registration:
+
+| Choice | `resourceProviders` in `platform.json` | Effect |
+|---|---|---|
+| Disabled (recommended for new setups) | `{}` | Skips the AVM registration script and its supporting infrastructure. Ensure required providers are registered separately before deploying workloads. |
+| Default | Omitted | Registers the standard list in [default-resource-providers.json](default-resource-providers.json). |
+| Custom | `{"Microsoft.Network": [], "Microsoft.Storage": []}` | Registers only the selected namespaces. Each array lists optional provider features. |
+
+Default and Custom use an Azure deployment script with supporting identity,
+storage and private networking resources. Disabled does not unregister any
+providers. Existing configurations without this field still use the standard
+list. After repository handoff, edit `bicep/platform.json` in the seeded
+repository rather than rerunning bootstrap to change registration.
+
+## Other platform settings
 
 Hub peering defaults `hubNetworkUseRemoteGateways` to `false`. Set it to
 `true` in `platform.json` only when the hub VNet has a virtual network gateway

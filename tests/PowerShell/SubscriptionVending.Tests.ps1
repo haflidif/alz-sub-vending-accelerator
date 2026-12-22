@@ -207,6 +207,7 @@ $capture | ConvertTo-Json | Set-Content -LiteralPath $env:SUBSCRIPTION_VENDING_T
   Assert-Equal 0 $parseErrors.Count 'Bootstrap script must parse before reviewer functions are tested.'
   foreach ($functionName in @(
     'Get-Inputs',
+    'Configure-BicepResourceProviders',
     'Configure-ProductionEnv',
     'Get-ProductionReviewerAssessment',
     'Write-ProductionReviewerGuardrail',
@@ -296,6 +297,29 @@ $capture | ConvertTo-Json | Set-Content -LiteralPath $env:SUBSCRIPTION_VENDING_T
   Remove-Item Function:\Write-Ok
 
   function Edit-Group { return $true }
+  function Read-PromptChoice { param($Default) return $Default }
+  $providerInputs = @{}
+  Configure-BicepResourceProviders -Inputs $providerInputs -NewSetup $true
+  Assert-Equal '{}' (ConvertTo-Json $providerInputs.bicep_resource_providers -Compress) 'New Bicep setups should default to Disabled.'
+  $legacyInputs = @{}
+  Configure-BicepResourceProviders -Inputs $legacyInputs -NewSetup $false
+  Assert-Equal $true ($null -eq $legacyInputs.bicep_resource_providers) 'Existing setups should retain standard registration.'
+  function Read-PromptChoice { return 'Custom' }
+  function Read-PromptString {
+    param($Validator)
+    Assert-Equal $false (& $Validator 'Microsoft.Network,') 'Empty namespace must be rejected.'
+    Assert-Equal $false (& $Validator 'invalid') 'Bare provider names must be rejected.'
+    $names = 'Microsoft.Network, Microsoft.Storage'
+    Assert-Equal $true (& $Validator $names) 'Valid provider namespaces must be accepted.'
+    return $names
+  }
+  $providerInputs.bicep_resource_providers = @{ 'Microsoft.Network' = @('ExampleFeature'); 'Microsoft.Compute' = @() }
+  Configure-BicepResourceProviders -Inputs $providerInputs -NewSetup $false
+  Assert-Equal 2 $providerInputs.bicep_resource_providers.Count 'Custom registration must include only selected providers.'
+  Assert-Equal 'ExampleFeature' $providerInputs.bicep_resource_providers['Microsoft.Network'][0] 'Selected provider features must survive edits.'
+  Assert-Equal '[]' (ConvertTo-Json $providerInputs.bicep_resource_providers['Microsoft.Storage'] -Compress) 'New providers must have empty feature lists.'
+  Remove-Item Function:\Read-PromptChoice
+  Remove-Item Function:\Configure-BicepResourceProviders
   function Read-PromptString { return 'production' }
   function Get-GitHubNumericIds {
     param([string] $Kind, [array] $Existing)
@@ -496,6 +520,7 @@ $capture | ConvertTo-Json | Set-Content -LiteralPath $env:SUBSCRIPTION_VENDING_T
   Assert-Equal 0 $LASTEXITCODE 'Legacy bootstrap should accept the Bicep starter.'
   $savedBicepInputs = Get-Content -LiteralPath $newBicepInputsPath -Raw | ConvertFrom-Json
   Assert-Equal 'bicep' $savedBicepInputs.starter_name 'Legacy bootstrap did not persist the normalized Bicep starter name.'
+  Assert-Equal $false ($savedBicepInputs.PSObject.Properties.Name -contains 'bicep_resource_providers') 'Noninteractive bootstrap must not add a registration override.'
 
   $mismatchInputsPath = Join-Path $testRoot 'mismatch-inputs.json'
   '{"starter_name":"terraform"}' | Set-Content -LiteralPath $mismatchInputsPath

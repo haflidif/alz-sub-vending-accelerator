@@ -22,6 +22,11 @@ uami_resource_group_name = "rg-platform-identity-prod"
 uami_name                = "id-subvending-pipeline"
 location                 = "westeurope"
 
+# Bicep only. Choose one. Omission retains the standard list for compatibility.
+# bicep_resource_providers = {} # Disabled (recommended): no registration script
+# bicep_resource_providers = null # Default: standard list
+# bicep_resource_providers = { "Microsoft.Network" = [], "Microsoft.Storage" = [] } # Custom
+
 
 # -----------------------------------------------------------------------------
 # Existing platform Terraform state storage account

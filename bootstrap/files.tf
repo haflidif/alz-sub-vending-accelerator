@@ -202,7 +202,7 @@ resource "github_repository_file" "platform_auto_tfvars" {
 ###############################################################################
 
 locals {
-  bicep_platform_content = jsonencode({
+  bicep_platform_settings = {
     "$schema"                   = "./platform.schema.json"
     billingScopes               = local.resolved_billing_scopes
     managementGroupIds          = var.management_group_ids
@@ -222,7 +222,11 @@ locals {
       pattern  = var.cost_allocation_tag.pattern
     }
     enableTelemetry = true
-  })
+  }
+  bicep_platform_content = jsonencode(merge(
+    local.bicep_platform_settings,
+    var.bicep_resource_providers == null ? {} : { resourceProviders = var.bicep_resource_providers }
+  ))
 }
 
 resource "github_repository_file" "bicep_platform" {

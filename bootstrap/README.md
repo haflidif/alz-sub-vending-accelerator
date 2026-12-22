@@ -135,7 +135,7 @@ The bootstrap renders the selected engine configuration directly into the
 seeded repository:
 
 - Terraform: `terraform/terraform.auto.tfvars`
-- Bicep: `bicep/platform.json`
+- Bicep: `bicep/platform.json`. The wizard recommends [Disabled registration](../bicep/README.md#resource-provider-registration) for new setups. Choose Default for the standard list or Custom for selected providers.
 
 Both contain the tenant, billing, management-group, networking, and tagging
 context needed by the GitHub workflows.
