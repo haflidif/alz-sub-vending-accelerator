@@ -7,6 +7,7 @@ targetScope = 'managementGroup'
 @maxLength(63)
 param subscriptionAliasName string
 
+@description('Existing subscription to adopt. When set, no alias is created and the billing scope is ignored.')
 @maxLength(36)
 param existingSubscriptionId string = ''
 
@@ -14,8 +15,8 @@ param existingSubscriptionId string = ''
 @maxLength(63)
 param subscriptionDisplayName string
 
-@minLength(1)
-param subscriptionBillingScope string
+@description('Required when creating a subscription. Empty when adopting an existing one.')
+param subscriptionBillingScope string = ''
 
 @allowed([
   'Production'
@@ -106,3 +107,4 @@ output subscriptionResourceId string = subscriptionVending.outputs.subscriptionR
 output failedResourceProviders string = subscriptionVending.outputs.failedResourceProviders
 output failedResourceProviderFeatures string = subscriptionVending.outputs.failedResourceProvidersFeatures
 output budgetResourceId string = subscriptionBudget.?outputs.resourceId ?? ''
+output subscriptionLifecycle string = empty(existingSubscriptionId) ? 'created' : 'adopted'

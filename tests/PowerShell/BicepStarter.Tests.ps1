@@ -29,8 +29,8 @@ function Assert-Throws {
 Import-Module $modulePath -Force
 try {
   $template = Get-Content -LiteralPath $templatePath -Raw
-  Assert-Equal $true ($template -match "param existingSubscriptionId string = ''") 'Existing-subscription validation input is missing.'
-  Assert-Equal $true ($template -match 'subscriptionAliasEnabled: empty\(existingSubscriptionId\)') 'Subscription creation is not disabled for existing-subscription validation.'
+  Assert-Equal $true ($template -match "param existingSubscriptionId string = ''") 'Existing-subscription input is missing.'
+  Assert-Equal $true ($template -match 'subscriptionAliasEnabled: empty\(existingSubscriptionId\)') 'Subscription creation is not disabled for adopted subscriptions.'
   Assert-Equal $true ($template -match 'virtualNetworkName: virtualNetworkEnabled \? virtualNetworkName : null') 'Disabled networking must not pass an invalid empty VNet name.'
   Assert-Equal $true ($template -match 'param virtualNetworkUseRemoteGateways bool = false') 'Remote gateway use must default to false.'
 
@@ -220,6 +220,35 @@ try {
   Assert-Throws `
     -Script { ConvertTo-BicepSubscriptionParameters -Request $invalidRoleAssignmentRequest -Platform $platform -RequestName 'invalid-role-assignment' } `
     -MessagePattern "*missing required field: principal_id*"
+
+  Assert-Equal '' $result.parameters.existingSubscriptionId.value 'New subscriptions must not pass an existing subscription ID.'
+  Assert-Equal $false $result.parameters.subscriptionTags.value.Contains('vendingrequest') 'New subscriptions must not get the adoption marker.'
+
+  $adoptRequest = $request.Clone()
+  $adoptRequest.subscriptionId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+  $adoptResult = ConvertTo-BicepSubscriptionParameters -Request $adoptRequest -Platform $platform -RequestName 'adopt-corp-app'
+  Assert-Equal 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' $adoptResult.parameters.existingSubscriptionId.value 'Adoption must pass the existing subscription ID.'
+  Assert-Equal '' $adoptResult.parameters.subscriptionBillingScope.value 'Adoption must not pass a billing scope.'
+  Assert-Equal 'adopt-corp-app' $adoptResult.parameters.subscriptionTags.value.vendingrequest 'Adoption marker tag is missing.'
+  Assert-Equal 'rg-adopt-corp-app-network' $adoptResult.parameters.virtualNetworkResourceGroupName.value 'Adopted resource names must use the request name.'
+
+  foreach ($field in @('aliasName', 'displayName', 'billingScopeKey')) {
+    $conflictRequest = $adoptRequest.Clone()
+    $conflictRequest[$field] = 'value'
+    Assert-Throws `
+      -Script { ConvertTo-BicepSubscriptionParameters -Request $conflictRequest -Platform $platform -RequestName 'adopt-conflict' } `
+      -MessagePattern "*$field cannot be combined with subscriptionId*"
+  }
+  $upperRequest = $adoptRequest.Clone()
+  $upperRequest.subscriptionId = 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE'
+  Assert-Throws `
+    -Script { ConvertTo-BicepSubscriptionParameters -Request $upperRequest -Platform $platform -RequestName 'adopt-upper' } `
+    -MessagePattern '*lowercase GUID*'
+  $markerRequest = $request.Clone()
+  $markerRequest.tags = @{ vendingrequest = 'other' }
+  Assert-Throws `
+    -Script { ConvertTo-BicepSubscriptionParameters -Request $markerRequest -Platform $platform -RequestName 'marker' } `
+    -MessagePattern '*reserved keys: vendingrequest*'
 
   Write-Host 'Bicep starter tests passed.' -ForegroundColor Green
 }

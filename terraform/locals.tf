@@ -31,6 +31,21 @@ locals {
   archetype = local.sub.archetype
   arch      = local.archetype_config[local.archetype]
 
+  # Adoption: an existing subscription is adopted when subscriptionId is set.
+  # alias_name still drives resource naming (RGs, VNet, budget) and is the
+  # request name in that case.
+  subscription_id = lookup(local.sub, "subscriptionId", null)
+  adopting        = local.subscription_id != null
+  _adoption_conflicts = [
+    for k in ["aliasName", "displayName", "billingScopeKey"] : k if local.adopting && contains(keys(local.sub), k)
+  ]
+  _assert_adoption_fields = length(local._adoption_conflicts) == 0 ? null : tobool(
+    "${var.sub_yaml_path}: ${join(", ", local._adoption_conflicts)} cannot be combined with subscriptionId. Adopted subscriptions keep their existing name and billing."
+  )
+  _assert_subscription_id = !local.adopting || can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", local.subscription_id)) ? null : tobool(
+    "${var.sub_yaml_path}: subscriptionId must be a lowercase GUID."
+  )
+
   display_name = lookup(local.sub, "displayName", local.sub_name)
   alias_name   = lookup(local.sub, "aliasName", local.sub_name)
   workload     = local.arch.force_workload != null ? local.arch.force_workload : lookup(local.sub, "workload", "Production")
@@ -67,10 +82,10 @@ locals {
   # "default" → MCA invoice section).
   # ---------------------------------------------------------------------------
   _billing_scope_key = lookup(local.sub, "billingScopeKey", "default")
-  _assert_billing_scope_key = contains(keys(var.billing_scopes), local._billing_scope_key) ? null : tobool(
+  _assert_billing_scope_key = local.adopting || contains(keys(var.billing_scopes), local._billing_scope_key) ? null : tobool(
     "${var.sub_yaml_path}: billingScopeKey '${local._billing_scope_key}' not found in billing_scopes. Available: ${join(", ", keys(var.billing_scopes))}"
   )
-  billing_scope = var.billing_scopes[local._billing_scope_key]
+  billing_scope = local.adopting ? null : var.billing_scopes[local._billing_scope_key]
 
   # MG ID resolution — must exist for the archetype.
   # Accepts either a bare MG name ("mycompany-sandbox") or a full resource ID
@@ -108,7 +123,7 @@ locals {
   # every key declared in mandatory_tags.
   _reserved_tag_keys = toset(concat(
     keys(local._base_identity_tags),
-    [var.cost_allocation_tag_key, "archetype"],
+    [var.cost_allocation_tag_key, "archetype", "vendingrequest"],
     keys(var.mandatory_tags),
   ))
 
@@ -122,11 +137,14 @@ locals {
   )
 
   # Governed tags win on conflict (caller_tags first, then platform layers).
+  # Adopted subscriptions also carry the vendingrequest marker so no other
+  # request can claim them.
   effective_tags = merge(
     local._caller_tags,
     var.mandatory_tags,
     local.arch.extra_tags,
     local.identity_tags,
+    local.adopting ? { vendingrequest = local.sub_name } : {},
   )
 
   # ---------------------------------------------------------------------------
@@ -161,10 +179,12 @@ locals {
     }
   } : {}
 
-  resource_groups = local.network_enabled ? {
-    rg_network      = { name = "rg-${local.alias_name}-network", location = local.location }
-    rg_networkwatch = { name = "NetworkWatcherRG", location = local.location }
-  } : {}
+  # Existing subscriptions usually already have NetworkWatcherRG (often
+  # created by Azure or platform policy), so adoption does not manage it.
+  resource_groups = local.network_enabled ? merge(
+    { rg_network = { name = "rg-${local.alias_name}-network", location = local.location } },
+    local.adopting ? {} : { rg_networkwatch = { name = "NetworkWatcherRG", location = local.location } },
+  ) : {}
 
   # ---------------------------------------------------------------------------
   # Budget — enforce archetype rules

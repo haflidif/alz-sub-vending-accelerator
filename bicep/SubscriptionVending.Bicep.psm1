@@ -232,8 +232,16 @@ function ConvertTo-BicepSubscriptionParameters {
   Assert-RequestValue ($billingScopes -is [System.Collections.IDictionary]) 'Platform configuration requires billingScopes.'
   Assert-RequestValue ($managementGroupIds -is [System.Collections.IDictionary]) 'Platform configuration requires managementGroupIds.'
 
+  $existingSubscriptionId = [string](Get-MapValue -Map $Request -Key 'subscriptionId' -Default '')
+  $adopting = $existingSubscriptionId -ne ''
+  if ($adopting) {
+    Assert-RequestValue ($existingSubscriptionId -cmatch '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') "subscriptionId must be a lowercase GUID."
+    $conflicts = @(@('aliasName', 'displayName', 'billingScopeKey') | Where-Object { Test-MapKey -Map $Request -Key $_ })
+    Assert-RequestValue ($conflicts.Count -eq 0) "$($conflicts -join ', ') cannot be combined with subscriptionId. Adopted subscriptions keep their existing name and billing."
+  }
+
   $billingScopeKey = [string](Get-MapValue -Map $Request -Key 'billingScopeKey' -Default 'default')
-  Assert-RequestValue (Test-MapKey -Map $billingScopes -Key $billingScopeKey) "Unknown billingScopeKey '$billingScopeKey'."
+  Assert-RequestValue ($adopting -or (Test-MapKey -Map $billingScopes -Key $billingScopeKey)) "Unknown billingScopeKey '$billingScopeKey'."
   Assert-RequestValue (Test-MapKey -Map $managementGroupIds -Key $archetype) "No management group is configured for archetype '$archetype'."
   $managementGroupResourceId = [string]$managementGroupIds[$archetype]
   $managementGroupId = ($managementGroupResourceId -split '/')[-1]
@@ -274,12 +282,14 @@ function ConvertTo-BicepSubscriptionParameters {
     $identityTags[$costAllocationKey] = $costAllocationCode
   }
 
-  $reservedTagKeys = @($identityTags.Keys) + @($mandatoryTags.Keys) + @('archetype', $costAllocationKey)
+  $reservedTagKeys = @($identityTags.Keys) + @($mandatoryTags.Keys) + @('archetype', $costAllocationKey, 'vendingrequest')
   $collisions = @($callerTags.Keys | Where-Object { $_ -in $reservedTagKeys })
   Assert-RequestValue ($collisions.Count -eq 0) "Free-form tags contain reserved keys: $($collisions -join ', ')."
 
+  # Adopted subscriptions carry a marker so no other request can claim them.
+  $markerTags = if ($adopting) { @{ vendingrequest = $RequestName } } else { @{} }
   $effectiveTags = [ordered]@{}
-  foreach ($source in @($callerTags, $mandatoryTags, @{ archetype = $archetype }, $identityTags)) {
+  foreach ($source in @($callerTags, $mandatoryTags, @{ archetype = $archetype }, $identityTags, $markerTags)) {
     foreach ($key in $source.Keys) {
       $effectiveTags[$key] = [string]$source[$key]
     }
@@ -399,8 +409,9 @@ function ConvertTo-BicepSubscriptionParameters {
 
   $parameters = [ordered]@{
     subscriptionAliasName = @{ value = $aliasName }
+    existingSubscriptionId = @{ value = $existingSubscriptionId }
     subscriptionDisplayName = @{ value = $displayName }
-    subscriptionBillingScope = @{ value = [string]$billingScopes[$billingScopeKey] }
+    subscriptionBillingScope = @{ value = if ($adopting) { '' } else { [string]$billingScopes[$billingScopeKey] } }
     subscriptionWorkload = @{ value = $workload }
     subscriptionManagementGroupId = @{ value = $managementGroupId }
     subscriptionTags = @{ value = $effectiveTags }

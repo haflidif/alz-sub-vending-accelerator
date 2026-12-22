@@ -9,11 +9,14 @@ module "subscription" {
   source  = "Azure/avm-ptn-alz-sub-vending/azure"
   version = "0.3.2"
 
-  # ---- Subscription creation ----
-  subscription_alias_enabled = true
-  subscription_alias_name    = local.alias_name
-  subscription_display_name  = local.display_name
-  subscription_workload      = local.workload
+  # ---- Subscription creation or adoption ----
+  # Adoption keeps the existing name and billing. subscription_update_existing
+  # stays false so the AVM never renames it or replaces its full tag set.
+  subscription_alias_enabled = !local.adopting
+  subscription_id            = local.subscription_id
+  subscription_alias_name    = local.adopting ? null : local.alias_name
+  subscription_display_name  = local.adopting ? null : local.display_name
+  subscription_workload      = local.adopting ? null : local.workload
   subscription_billing_scope = local.billing_scope
 
   # ---- Management group association ----
@@ -47,4 +50,20 @@ module "subscription" {
   user_managed_identities = local.user_managed_identities
 
   location = local.location
+}
+
+# Adopted subscriptions get governed tags merged in, matching the Bicep
+# engine's onlyUpdate behavior. Existing tags that we do not govern are kept.
+resource "azapi_resource_action" "adopted_subscription_tags" {
+  count = local.adopting ? 1 : 0
+
+  type        = "Microsoft.Resources/tags@2022-09-01"
+  resource_id = "/subscriptions/${local.subscription_id}/providers/Microsoft.Resources/tags/default"
+  method      = "PATCH"
+  body = {
+    operation = "Merge"
+    properties = {
+      tags = local.effective_tags
+    }
+  }
 }

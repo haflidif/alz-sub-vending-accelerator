@@ -48,6 +48,21 @@ jobs:
             --schemafile landingzones/sub.schema.json \
             "${files[@]}"
 
+      - name: Reject duplicate adopted subscription IDs
+        run: |
+          shopt -s nullglob
+          files=(landingzones/*/*.yaml)
+          [[ ${#files[@]} -eq 0 ]] && exit 0
+          duplicates=$(for f in "${files[@]}"; do
+            id=$(yq -r '.subscriptionId // ""' "$f")
+            [[ -n "$id" ]] && printf '%s %s\n' "$id" "$f"
+          done | sort | awk '{ count[$1]++; files[$1] = files[$1] " " $2 } END { for (id in count) if (count[id] > 1) print id ":" files[id] }')
+          if [[ -n "$duplicates" ]]; then
+            echo "::error::Each existing subscription can be adopted by only one request."
+            echo "$duplicates"
+            exit 1
+          fi
+
   # ---------------------------------------------------------------------------
   # 1) Discover which subscriptions changed in this PR
   # ---------------------------------------------------------------------------
@@ -218,6 +233,16 @@ jobs:
           client-id:       ${{ vars.AZURE_PREVIEW_CLIENT_ID }}
           tenant-id:       ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Check existing subscription adoption
+        id: adoption
+        shell: pwsh
+        env:
+          REQUEST_PATH: ${{ matrix.sub_path }}
+          ROOT_MG: ${{ vars.ALZ_ROOT_MANAGEMENT_GROUP_ID }}
+          TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+        run: |
+          ./.github/scripts/Test-SubscriptionAdoption.ps1 `
+            -RequestPath $env:REQUEST_PATH -RootManagementGroupId $env:ROOT_MG -TenantId $env:TENANT_ID
 
       - name: Prepare read-only Terraform state snapshot
         shell: pwsh
@@ -258,7 +283,7 @@ jobs:
             const fs = require('fs');
             const plan = fs.readFileSync('terraform/plan.txt', 'utf8');
             const trimmed = plan.length > 60000 ? plan.slice(0, 60000) + '\n...[truncated]' : plan;
-            const body = `### Plan: \`${{ matrix.archetype }}/${{ matrix.name }}\`\n\n<details><summary>Show plan</summary>\n\n\`\`\`hcl\n${trimmed}\n\`\`\`\n\n</details>`;
+            const body = `### Plan: \`${{ matrix.archetype }}/${{ matrix.name }}\`\n\n${{ steps.adoption.outputs.lifecycle == 'adopted' && '> Adopting existing subscription. No new subscription is created, and its name and billing are not changed.\n\n' || '' }}State-based preview, without live Azure refresh. This does not detect drift or prove deployment permissions. Production generates a fresh plan after approval.\n\n<details><summary>Show plan</summary>\n\n\`\`\`hcl\n${trimmed}\n\`\`\`\n\n</details>`;
             await github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,
@@ -287,6 +312,16 @@ jobs:
           client-id: ${{ vars.AZURE_PREVIEW_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Check existing subscription adoption
+        id: adoption
+        shell: pwsh
+        env:
+          REQUEST_PATH: ${{ matrix.sub_path }}
+          ROOT_MG: ${{ vars.ALZ_ROOT_MANAGEMENT_GROUP_ID }}
+          TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+        run: |
+          ./.github/scripts/Test-SubscriptionAdoption.ps1 `
+            -RequestPath $env:REQUEST_PATH -RootManagementGroupId $env:ROOT_MG -TenantId $env:TENANT_ID
 
       - name: Install Bicep request compiler dependencies
         shell: pwsh
@@ -329,7 +364,7 @@ jobs:
             const fs = require('fs');
             const preview = fs.readFileSync('bicep/what-if.txt', 'utf8');
             const trimmed = preview.length > 60000 ? preview.slice(0, 60000) + '\n...[truncated]' : preview;
-            const body = `### What-if: \`${{ matrix.archetype }}/${{ matrix.name }}\`\n\n<details><summary>Show preview</summary>\n\n\`\`\`text\n${trimmed}\n\`\`\`\n\n</details>`;
+            const body = `### What-if: \`${{ matrix.archetype }}/${{ matrix.name }}\`\n\n${{ steps.adoption.outputs.lifecycle == 'adopted' && '> Adopting existing subscription. No new subscription is created, and its name and billing are not changed.\n\n' || '' }}<details><summary>Show preview</summary>\n\n\`\`\`text\n${trimmed}\n\`\`\`\n\n</details>`;
             await github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,

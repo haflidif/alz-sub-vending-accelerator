@@ -405,6 +405,10 @@ $capture | ConvertTo-Json | Set-Content -LiteralPath $env:SUBSCRIPTION_VENDING_T
   Assert-Equal 2 ([regex]::Matches($applyWorkflow, 'path: (terraform|bicep)/deployment-receipt\.json').Count) 'Only sanitized deployment receipts may be uploaded.'
   Assert-Equal $false ($applyWorkflow -match 'path:.*(deployment\.json|vending-outputs\.json)') 'Raw engine responses must not be uploaded.'
   Assert-Matches $applyWorkflow 'BICEP_DEPLOYMENT_ELAPSED_SECONDS' 'Bicep summary must publish elapsed deployment time.'
+  Assert-Equal 2 ([regex]::Matches($applyWorkflow, 'Test-SubscriptionAdoption\.ps1 `\s+[^\r\n]*-Claim').Count) 'Both apply engines must claim adopted subscriptions before deploying.'
+  Assert-Equal 2 ([regex]::Matches($prValidateWorkflow, 'Test-SubscriptionAdoption\.ps1').Count) 'Both preview engines must run the adoption preflight.'
+  Assert-Equal $false ($prValidateWorkflow -match 'Test-SubscriptionAdoption\.ps1 `\s+[^\r\n]*-Claim') 'Preview must never claim adopted subscriptions.'
+  Assert-Matches $prValidateWorkflow 'Reject duplicate adopted subscription IDs' 'Schema validation must reject duplicate adopted subscription IDs.'
   $workflowActionReferences = [regex]::Matches(
     "$prValidateWorkflow`n$applyWorkflow",
     '(?m)^\s*(?:-\s+)?uses:\s+[^@\s]+@([^\s#]+)'

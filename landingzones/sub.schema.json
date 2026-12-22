@@ -19,6 +19,11 @@
       "enum": ["corp", "online", "sandbox"]
     },
 
+    "subscriptionId": {
+      "description": "Adopt an existing subscription instead of creating one. Lowercase GUID. The subscription must be enabled, in the same tenant, and already under the ALZ root management group. Cannot be combined with aliasName, displayName, or billingScopeKey. Retiring an adopted request never cancels the subscription.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
     "displayName": {
       "description": "Azure subscription display name. Defaults to filename without .yaml.",
       "type": "string",
@@ -81,8 +86,9 @@
     },
 
     "tags": {
-      "description": "Free-form tag map merged on top of mandatory + archetype + identity tags. Caller wins on conflict.",
+      "description": "Free-form tag map merged on top of mandatory + archetype + identity tags. Caller wins on conflict. The vendingrequest key is reserved.",
       "type": "object",
+      "propertyNames": { "not": { "const": "vendingrequest" } },
       "additionalProperties": { "type": "string" }
     },
 
@@ -200,6 +206,19 @@
       "then": {
         "required": ["budget"],
         "description": "Sandbox subscriptions MUST declare a budget."
+      }
+    },
+    {
+      "if": { "required": ["subscriptionId"] },
+      "then": {
+        "description": "Adopted subscriptions keep their existing name and billing. Alias, display name, and billing scope only apply when creating.",
+        "not": {
+          "anyOf": [
+            { "required": ["aliasName"] },
+            { "required": ["displayName"] },
+            { "required": ["billingScopeKey"] }
+          ]
+        }
       }
     }
   ]
